@@ -4,6 +4,7 @@ struct LibraryView: View {
     @StateObject private var viewModel: LibraryViewModel
     @Binding var scrollTargetID: AudioTrack.ID?
     @Binding var isImportingPresented: Bool
+    @Binding var isFolderImportPresented: Bool
     @Binding var importMode: DocumentImportService.ImportMode
     @Binding var isSortPresented: Bool
     @Binding var libraryEditMode: EditMode
@@ -18,6 +19,7 @@ struct LibraryView: View {
         store: LibraryStore,
         scrollTargetID: Binding<AudioTrack.ID?>,
         isImportingPresented: Binding<Bool>,
+        isFolderImportPresented: Binding<Bool>,
         importMode: Binding<DocumentImportService.ImportMode>,
         isSortPresented: Binding<Bool>,
         libraryEditMode: Binding<EditMode>,
@@ -26,6 +28,7 @@ struct LibraryView: View {
         _viewModel = StateObject(wrappedValue: LibraryViewModel(store: store))
         _scrollTargetID = scrollTargetID
         _isImportingPresented = isImportingPresented
+        _isFolderImportPresented = isFolderImportPresented
         _importMode = importMode
         _isSortPresented = isSortPresented
         _libraryEditMode = libraryEditMode
@@ -55,7 +58,7 @@ struct LibraryView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: Binding(
+        .appNavigationDestination(isPresented: Binding(
             get: { detailTrack != nil },
             set: { if !$0 { detailTrack = nil } }
         )) {
@@ -70,7 +73,7 @@ struct LibraryView: View {
         }
         .environment(\.editMode, $libraryEditMode)
         .sheet(isPresented: $isSortPresented) {
-            NavigationStack {
+            AppNavigation {
                 SortOptionsView(selectedSort: $viewModel.sort)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
@@ -80,7 +83,7 @@ struct LibraryView: View {
                         }
                     }
             }
-            .presentationDetents([.medium])
+            .compactSheet()
         }
     }
 
@@ -93,25 +96,36 @@ struct LibraryView: View {
                             PlayerEmptyStateView(
                                 title: "No Music",
                                 systemImage: "music.note",
-                                message: "Import audio files from Files to build your local library."
+                                message: "Add a folder with music, or pick individual files."
                             )
                             Button {
                                 importMode = PlayerSettingsStore().loadDefaultImportMode()
-                                isImportingPresented = true
+                                isFolderImportPresented = true
                             } label: {
-                                Label("Import Music", systemImage: "square.and.arrow.down")
+                                Label("Add a Folder", systemImage: "folder.badge.plus")
                                     .font(.headline)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 6)
                             }
                             .buttonStyle(.borderedProminent)
+
+                            Button {
+                                importMode = PlayerSettingsStore().loadDefaultImportMode()
+                                isImportingPresented = true
+                            } label: {
+                                Label("Add Files", systemImage: "doc.badge.plus")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                            }
+                            .buttonStyle(.bordered)
                         }
                         .padding(.vertical, 12)
                     } else {
                         ForEach(displayedTracks) { track in
                             LibraryTrackRow(
                                 track: track,
-                                isCurrent: track == player.currentTrack,
+                                isCurrent: track.id == player.currentTrack?.id,
                                 isPlaying: player.isPlaying,
                                 isSelected: selectedTrackID == track.id,
                                 onDetails: {
@@ -120,7 +134,7 @@ struct LibraryView: View {
                                 },
                                 onPlay: {
                                     selectedTrackID = track.id
-                                    if track == player.currentTrack {
+                                    if track.id == player.currentTrack?.id {
                                         player.togglePlayPause()
                                     } else {
                                         player.play(track: track, in: displayedTracks)
@@ -196,7 +210,7 @@ struct LibraryView: View {
     }
 
     private func rowBackground(for track: AudioTrack) -> Color {
-        if track == player.currentTrack {
+        if track.id == player.currentTrack?.id {
             return theme.palette.panel
         }
         if selectedTrackID == track.id {

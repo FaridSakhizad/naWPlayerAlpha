@@ -15,6 +15,7 @@ enum PlaybackFailureReason: Equatable {
     case missingFile
     case emptyFile
     case unsupportedOrDamagedFile
+    case cloudDownloadFailed
 
     var message: String {
         switch self {
@@ -28,6 +29,8 @@ enum PlaybackFailureReason: Equatable {
             "The audio file has no playable samples."
         case .unsupportedOrDamagedFile:
             "Could not play this track. The file may be unsupported, damaged, or unavailable."
+        case .cloudDownloadFailed:
+            "Couldn't download this track from iCloud. Check your connection and try again."
         }
     }
 }
@@ -35,6 +38,8 @@ enum PlaybackFailureReason: Equatable {
 enum PlaybackError: LocalizedError {
     case missingFile
     case linkedFileUnavailable
+    /// The linked file is in iCloud but not on the device (iOS may evict it to free space).
+    case needsDownload
     case emptyFile
     case unsupportedFormat
 
@@ -44,6 +49,8 @@ enum PlaybackError: LocalizedError {
             "The audio file is missing from the app sandbox."
         case .linkedFileUnavailable:
             "The linked audio file is unavailable."
+        case .needsDownload:
+            "The track is in iCloud and needs to be downloaded."
         case .emptyFile:
             "The audio file has no playable samples."
         case .unsupportedFormat:
@@ -58,6 +65,8 @@ struct PlaybackFailureMapper {
             switch playbackError {
             case .missingFile, .linkedFileUnavailable:
                 return .missingFile
+            case .needsDownload:
+                return .cloudDownloadFailed
             case .emptyFile:
                 return .emptyFile
             case .unsupportedFormat:
@@ -88,7 +97,7 @@ struct PlaybackFailureMapper {
         switch playbackError {
         case .missingFile, .linkedFileUnavailable:
             return true
-        case .emptyFile, .unsupportedFormat:
+        case .needsDownload, .emptyFile, .unsupportedFormat:
             return false
         }
     }

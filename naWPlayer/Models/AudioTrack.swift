@@ -3,6 +3,8 @@ import Foundation
 enum TrackStorageLocation: Codable, Equatable, Hashable {
     case sandbox(fileName: String)
     case externalBookmark(bookmarkData: Data, displayName: String)
+    /// A file inside a linked folder (`LibraryFolder`). Added in library schema v2.
+    case folderItem(folderID: UUID, relativePath: String)
 
     var displayName: String {
         switch self {
@@ -10,6 +12,8 @@ enum TrackStorageLocation: Codable, Equatable, Hashable {
             fileName
         case .externalBookmark(_, let displayName):
             displayName
+        case .folderItem(_, let relativePath):
+            relativePath.split(separator: "/").last.map(String.init) ?? relativePath
         }
     }
 }
@@ -23,6 +27,10 @@ struct AudioTrack: Identifiable, Codable, Equatable, Hashable {
     var storageLocation: TrackStorageLocation
     var artworkFileName: String?
     var dateAdded: Date
+    /// Identity of the source file at import time ("name|size"), used to skip files
+    /// that are already in the library. Optional so libraries saved before it existed
+    /// still decode (synthesized Codable uses decodeIfPresent for optionals).
+    var sourceFingerprint: String?
 
     init(
         id: UUID = UUID(),
@@ -32,7 +40,8 @@ struct AudioTrack: Identifiable, Codable, Equatable, Hashable {
         duration: TimeInterval = 0,
         storageLocation: TrackStorageLocation,
         artworkFileName: String? = nil,
-        dateAdded: Date = .now
+        dateAdded: Date = .now,
+        sourceFingerprint: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -42,6 +51,7 @@ struct AudioTrack: Identifiable, Codable, Equatable, Hashable {
         self.storageLocation = storageLocation
         self.artworkFileName = artworkFileName
         self.dateAdded = dateAdded
+        self.sourceFingerprint = sourceFingerprint
     }
 }
 

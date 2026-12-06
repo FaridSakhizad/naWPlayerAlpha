@@ -1,16 +1,42 @@
 import Foundation
 
+/// On-disk library format.
+/// - v1: tracks, playlists.
+/// - v2: + `folders` (linked folders) and `TrackStorageLocation.folderItem`.
 private struct LibrarySnapshot: Codable {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
 
     var schemaVersion: Int
     var tracks: [AudioTrack]
     var playlists: [Playlist]
+    var folders: [LibraryFolder]
 
-    init(schemaVersion: Int = Self.currentSchemaVersion, tracks: [AudioTrack], playlists: [Playlist]) {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case tracks
+        case playlists
+        case folders
+    }
+
+    init(
+        schemaVersion: Int = Self.currentSchemaVersion,
+        tracks: [AudioTrack],
+        playlists: [Playlist],
+        folders: [LibraryFolder]
+    ) {
         self.schemaVersion = schemaVersion
         self.tracks = tracks
         self.playlists = playlists
+        self.folders = folders
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        tracks = try container.decode([AudioTrack].self, forKey: .tracks)
+        playlists = try container.decode([Playlist].self, forKey: .playlists)
+        // Absent in v1 files.
+        folders = try container.decodeIfPresent([LibraryFolder].self, forKey: .folders) ?? []
     }
 }
 
@@ -18,6 +44,7 @@ private struct LibrarySnapshot: Codable {
 final class LibraryStore: ObservableObject {
     @Published private(set) var tracks: [AudioTrack] = []
     @Published private(set) var playlists: [Playlist] = []
+    @Published private(set) var folders: [LibraryFolder] = []
 
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -82,7 +109,60 @@ final class LibraryStore: ObservableObject {
             return copy
         }
         removeFiles(for: deletedTracks)
+        pruneUnusedFolders()
         save()
+    }
+
+    /// Replaces only the storage location (e.g. a refreshed bookmark), leaving any
+    /// metadata edits made meanwhile untouched.
+    func updateStorageLocation(_ location: TrackStorageLocation, forTrackID trackID: UUID) {
+        guard let index = tracks.firstIndex(where: { $0.id == trackID }) else { return }
+        guard tracks[index].storageLocation != location else { return }
+        tracks[index].storageLocation = location
+        save()
+    }
+
+    // MARK: - Linked folders
+
+    func folder(withID id: UUID) -> LibraryFolder? {
+        folders.first { $0.id == id }
+    }
+
+    /// Records a linked folder, or refreshes the bookmark of one picked before.
+    /// The caller must hold security-scoped access to `url`.
+    func registerFolder(at url: URL) throws -> LibraryFolder {
+        let bookmarkData = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        let path = url.standardizedFileURL.path
+
+        if let index = folders.firstIndex(where: { $0.lastKnownPath == path }) {
+            folders[index].bookmarkData = bookmarkData
+            folders[index].displayName = url.lastPathComponent
+            save()
+            return folders[index]
+        }
+
+        let folder = LibraryFolder(bookmarkData: bookmarkData, displayName: url.lastPathComponent, lastKnownPath: path)
+        folders.append(folder)
+        save()
+        return folder
+    }
+
+    func updateFolderBookmark(_ bookmarkData: Data, path: String, forFolderID id: UUID) {
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[index].bookmarkData = bookmarkData
+        folders[index].lastKnownPath = path
+        save()
+    }
+
+    /// Drops linked folders no track refers to any more.
+    private func pruneUnusedFolders() {
+        let usedFolderIDs = Set(tracks.compactMap { track -> UUID? in
+            if case .folderItem(let folderID, _) = track.storageLocation {
+                return folderID
+            }
+            return nil
+        })
+        folders.removeAll { !usedFolderIDs.contains($0.id) }
     }
 
     func reorderTracks(to orderedTracks: [AudioTrack]) {
@@ -138,6 +218,7 @@ final class LibraryStore: ObservableObject {
     func clearLibrary() {
         tracks.removeAll()
         playlists.removeAll()
+        folders.removeAll()
         try? fileManager.removeItem(at: tracksDirectory)
         try? fileManager.removeItem(at: artworkDirectory)
         save()
@@ -151,7 +232,7 @@ final class LibraryStore: ObservableObject {
     func save() {
         do {
             try ensureDirectories()
-            let snapshot = LibrarySnapshot(tracks: tracks, playlists: playlists)
+            let snapshot = LibrarySnapshot(tracks: tracks, playlists: playlists, folders: folders)
             try backupCurrentSnapshotIfNeeded()
             try encoder.encode(snapshot).write(to: librarySnapshotURL, options: .atomic)
         } catch {
@@ -176,13 +257,17 @@ final class LibraryStore: ObservableObject {
     private func loadSnapshot(from url: URL) throws {
         let snapshot = try decoder.decode(LibrarySnapshot.self, from: Data(contentsOf: url))
         switch snapshot.schemaVersion {
-        case LibrarySnapshot.currentSchemaVersion:
+        case 1:
+            // v1 → v2: no linked folders existed yet. The file is rewritten as v2 on
+            // the next save.
             tracks = snapshot.tracks
             playlists = snapshot.playlists
+            folders = []
         default:
-            // TODO: Add schema migrations when LibrarySnapshot evolves beyond v1.
+            // Current version (or newer: load what we understand).
             tracks = snapshot.tracks
             playlists = snapshot.playlists
+            folders = snapshot.folders
         }
     }
 

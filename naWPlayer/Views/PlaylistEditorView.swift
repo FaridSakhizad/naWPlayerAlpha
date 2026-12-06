@@ -149,7 +149,7 @@ private struct PlaylistDetailView: View {
                     ForEach(tracks) { track in
                         LibraryTrackRow(
                             track: track,
-                            isCurrent: track == player.currentTrack,
+                            isCurrent: track.id == player.currentTrack?.id,
                             isPlaying: player.isPlaying,
                             isSelected: selectedTrackID == track.id,
                             onDetails: {
@@ -158,7 +158,7 @@ private struct PlaylistDetailView: View {
                             },
                             onPlay: {
                                 selectedTrackID = track.id
-                                if track == player.currentTrack {
+                                if track.id == player.currentTrack?.id {
                                     player.togglePlayPause()
                                 } else {
                                     player.play(track: track, in: tracks)
@@ -186,7 +186,7 @@ private struct PlaylistDetailView: View {
         }
         .navigationTitle(currentPlaylist?.name ?? playlist.name)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: Binding(
+        .appNavigationDestination(isPresented: Binding(
             get: { detailTrack != nil },
             set: { if !$0 { detailTrack = nil } }
         )) {
@@ -251,7 +251,7 @@ private struct PlaylistDetailView: View {
     }
 
     private func rowBackground(for track: AudioTrack) -> Color {
-        if track == player.currentTrack {
+        if track.id == player.currentTrack?.id {
             return theme.palette.panel
         }
         if selectedTrackID == track.id {

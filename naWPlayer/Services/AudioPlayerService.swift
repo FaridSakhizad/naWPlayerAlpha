@@ -8,9 +8,13 @@ final class AudioPlayerService: ObservableObject {
     @Published private(set) var playbackState: PlaybackState = .idle
     @Published var queue: [AudioTrack] = []
     @Published var currentIndex: Int?
-    @Published var elapsed: TimeInterval = 0
     @Published var repeatMode: RepeatMode = .off
-    @Published var shuffleEnabled = false
+    @Published var shuffleEnabled = false {
+        didSet {
+            guard shuffleEnabled != oldValue else { return }
+            playbackQueue.resetShuffle()
+        }
+    }
     @Published var equalizerEnabled = true {
         didSet { updateEQBypass() }
     }
@@ -20,6 +24,15 @@ final class AudioPlayerService: ObservableObject {
     @Published private(set) var playbackFailureReason: PlaybackFailureReason?
     @Published private(set) var volume: Float = 1.0
 
+    /// Position is published on its own object (see `PlaybackProgress`) so the
+    /// 2 Hz position updates don't re-render every view that observes the player.
+    let progress = PlaybackProgress()
+
+    /// Last known playback position. Not `@Published` — observe `progress` instead.
+    var elapsed: TimeInterval {
+        progress.elapsed
+    }
+
     private let audioEngineService = AudioEngineService()
     private let audioSessionService = AudioSessionService()
     private let nowPlayingService = NowPlayingService()
@@ -27,7 +40,6 @@ final class AudioPlayerService: ObservableObject {
     private let settingsStore = PlayerSettingsStore()
     private lazy var trackPlaybackScheduler = TrackPlaybackScheduler(audioEngineService: audioEngineService)
     private var timer: AnyCancellable?
-    private var progressTracker = PlaybackProgressTracker()
     private var store: LibraryStore?
     private var playbackQueue = PlaybackQueue()
     private var playbackToken = UUID()
@@ -35,6 +47,7 @@ final class AudioPlayerService: ObservableObject {
 
     init() {
         configureAudioSession()
+        configureEngineObservers()
         configureRemoteCommands()
         loadEQSettings()
         loadVolume()
@@ -54,7 +67,7 @@ final class AudioPlayerService: ObservableObject {
 
     func play(track: AudioTrack, in tracks: [AudioTrack]) {
         clearPlaybackFailure()
-        playbackQueue.setTracks(tracks, startingAt: tracks.firstIndex(of: track))
+        playbackQueue.setTracks(tracks, startingAt: tracks.firstIndex(where: { $0.id == track.id }))
         syncPublishedQueueState()
         startCurrentTrack()
     }
@@ -92,7 +105,7 @@ final class AudioPlayerService: ObservableObject {
 
     func pause() {
         guard isPlaying else { return }
-        progressTracker.pause(at: elapsed)
+        refreshElapsedFromEngine()
         audioEngineService.pause()
         transitionToPaused()
     }
@@ -113,17 +126,28 @@ final class AudioPlayerService: ObservableObject {
             }
             return
         }
-        audioEngineService.play()
-        progressTracker.start(at: elapsed)
-        transitionToPlaying()
+        guard let track = currentTrack else { return }
+        // The system stops the engine on interruptions and hardware changes. Resuming
+        // the player node on a stopped engine throws an ObjC exception (crash), and the
+        // previously scheduled segment may be gone — so reschedule from the last position.
+        guard audioEngineService.isEngineRunning, playbackState == .paused else {
+            schedule(track: track, startTime: elapsed, startsPlayback: true)
+            return
+        }
+        do {
+            try audioEngineService.play()
+            transitionToPlaying()
+        } catch {
+            print("Engine restart failed: \(error)")
+            schedule(track: track, startTime: elapsed, startsPlayback: true)
+        }
     }
 
     func stop() {
         playbackToken = UUID()
         audioEngineService.stop()
         trackPlaybackScheduler.stopAccessingCurrentFile()
-        elapsed = 0
-        progressTracker.stop()
+        progress.update(0)
         transitionToStopped()
     }
 
@@ -132,8 +156,7 @@ final class AudioPlayerService: ObservableObject {
         playbackQueue.clear()
         syncPublishedQueueState()
         currentTrack = nil
-        elapsed = 0
-        progressTracker.reset()
+        progress.update(0)
         playbackState = .idle
         updateNowPlaying()
     }
@@ -143,22 +166,26 @@ final class AudioPlayerService: ObservableObject {
             stop()
             return
         }
-        playbackQueue.setTracks(playbackQueue.tracks, startingAt: nextIndex)
+        playbackQueue.moveTo(index: nextIndex)
         syncPublishedQueueState()
         startCurrentTrack()
     }
 
     func previous() {
         guard !playbackQueue.isEmpty else { return }
+        refreshElapsedFromEngine()
         if elapsed > 3 {
             seek(to: 0)
             return
         }
-        guard let previousIndex = playbackQueue.previousIndex(repeatMode: repeatMode) else {
+        guard
+            let previousIndex = playbackQueue.previousIndex(shuffleEnabled: shuffleEnabled, repeatMode: repeatMode),
+            previousIndex != playbackQueue.currentIndex
+        else {
             seek(to: 0)
             return
         }
-        playbackQueue.setTracks(playbackQueue.tracks, startingAt: previousIndex)
+        playbackQueue.moveTo(index: previousIndex)
         syncPublishedQueueState()
         startCurrentTrack()
     }
@@ -213,48 +240,77 @@ final class AudioPlayerService: ObservableObject {
     private func startCurrentTrack() {
         guard let track = playbackQueue.currentTrack else { return }
         currentTrack = track
-        elapsed = 0
-        progressTracker.reset()
+        progress.update(0)
         syncPublishedQueueState()
         schedule(track: track, startTime: 0, startsPlayback: true)
     }
 
-    private func schedule(track: AudioTrack, startTime: TimeInterval, startsPlayback: Bool = true) {
+    private func schedule(
+        track: AudioTrack,
+        startTime: TimeInterval,
+        startsPlayback: Bool = true,
+        allowsCloudDownload: Bool = true
+    ) {
         guard let store else {
             setPlaybackFailure(.missingStore)
             return
         }
         playbackState = .loading
+        playbackToken = UUID()
+        let token = playbackToken
         do {
             activateAudioSession()
-            playbackToken = UUID()
-            let token = playbackToken
             currentTrack = track
             try trackPlaybackScheduler.schedule(track: track, startTime: startTime, store: store, startsPlayback: startsPlayback) { [weak self] in
                 Task { @MainActor in
                     self?.trackDidFinish(token: token)
                 }
             }
-            elapsed = startTime
+            progress.update(startTime)
             clearPlaybackFailure()
             if startsPlayback {
-                progressTracker.start(at: startTime)
                 transitionToPlaying()
             } else {
-                progressTracker.pause(at: startTime)
                 transitionToPaused()
             }
+        } catch PlaybackError.needsDownload where allowsCloudDownload {
+            downloadThenSchedule(track: track, startTime: startTime, startsPlayback: startsPlayback, token: token)
         } catch {
             print("Playback failed: \(error)")
             playbackToken = UUID()
             isPlaying = false
-            progressTracker.pause(at: elapsed)
             if PlaybackFailureMapper.shouldSilentlySkip(error) {
                 skipUnavailableCurrentTrack()
                 return
             }
             setPlaybackFailure(PlaybackFailureMapper.reason(for: error))
             updateNowPlaying()
+        }
+    }
+
+    /// A linked track was evicted from the device by iOS: download it, then play.
+    /// Abandoned if the user picks something else meanwhile (token changes).
+    private func downloadThenSchedule(track: AudioTrack, startTime: TimeInterval, startsPlayback: Bool, token: UUID) {
+        guard let store else { return }
+        audioEngineService.stop()
+        isPlaying = false
+        playbackState = .loading
+        progress.update(startTime)
+        updateNowPlaying()
+
+        let resolver = TrackFileResolver(store: store)
+        Task { [weak self] in
+            do {
+                try await resolver.downloadIfNeeded(for: track)
+                guard let self, self.playbackToken == token else { return }
+                self.schedule(track: track, startTime: startTime, startsPlayback: startsPlayback, allowsCloudDownload: false)
+            } catch {
+                guard let self, self.playbackToken == token else { return }
+                print("Cloud download failed: \(error)")
+                self.playbackToken = UUID()
+                self.setPlaybackFailure(.cloudDownloadFailed)
+                self.updateNowPlaying()
+            }
         }
     }
 
@@ -267,8 +323,7 @@ final class AudioPlayerService: ObservableObject {
         clearPlaybackFailure()
         guard !playbackQueue.isEmpty else {
             currentTrack = nil
-            elapsed = 0
-            progressTracker.reset()
+            progress.update(0)
             playbackState = .idle
             updateNowPlaying()
             return
@@ -284,6 +339,31 @@ final class AudioPlayerService: ObservableObject {
         } else {
             next()
         }
+    }
+
+    private func configureEngineObservers() {
+        audioEngineService.onConfigurationChange = { [weak self] in
+            Task { @MainActor in
+                self?.handleEngineConfigurationChange()
+            }
+        }
+    }
+
+    /// The system stopped the engine because the output hardware changed
+    /// (headphones, AirPods, CarPlay…). Reschedule from the last known position,
+    /// keeping the play/pause state the user expects.
+    private func handleEngineConfigurationChange() {
+        guard
+            let track = currentTrack,
+            playbackState == .playing || playbackState == .paused
+        else { return }
+        schedule(track: track, startTime: elapsed, startsPlayback: isPlaying)
+    }
+
+    private func refreshElapsedFromEngine() {
+        guard let time = audioEngineService.currentTime else { return }
+        let duration = currentTrack?.duration ?? 0
+        progress.update(duration > 0 ? min(time, duration) : time)
     }
 
     private func configureAudioSession() {
@@ -380,9 +460,9 @@ final class AudioPlayerService: ObservableObject {
             .autoconnect()
             .sink { [weak self] _ in
                 guard let self, self.isPlaying else { return }
-                guard let elapsed = self.progressTracker.elapsed(duration: self.currentTrack?.duration) else { return }
-                self.elapsed = elapsed
-                self.updateNowPlaying()
+                // Lock screen extrapolates the position from the playback rate, so
+                // Now Playing is only refreshed on state changes and seeks.
+                self.refreshElapsedFromEngine()
             }
     }
 

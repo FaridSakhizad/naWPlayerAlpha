@@ -13,10 +13,12 @@ struct TrackDetailView: View {
     }
 
     private var isLinkedTrack: Bool {
-        if case .externalBookmark = currentTrack.storageLocation {
-            return true
+        switch currentTrack.storageLocation {
+        case .externalBookmark, .folderItem:
+            true
+        case .sandbox:
+            false
         }
-        return false
     }
 
     var body: some View {
@@ -31,16 +33,16 @@ struct TrackDetailView: View {
             }
 
             Section("Metadata") {
-                LabeledContent("Title", value: currentTrack.title)
-                LabeledContent("Artist", value: currentTrack.artist)
-                LabeledContent("Album", value: currentTrack.album)
-                LabeledContent("Duration", value: formatTime(currentTrack.duration))
-                LabeledContent("Date Added", value: currentTrack.dateAdded.formatted(date: .abbreviated, time: .shortened))
+                LabeledRow("Title", value: currentTrack.title)
+                LabeledRow("Artist", value: currentTrack.artist)
+                LabeledRow("Album", value: currentTrack.album)
+                LabeledRow("Duration", value: formatTime(currentTrack.duration))
+                LabeledRow("Date Added", value: currentTrack.dateAdded.formatted(date: .abbreviated, time: .shortened))
             }
 
             Section("File") {
-                LabeledContent("Storage", value: storageDescription(for: currentTrack))
-                LabeledContent("Source", value: currentTrack.storageLocation.displayName)
+                LabeledRow("Storage", value: storageDescription(for: currentTrack))
+                LabeledRow("Source", value: currentTrack.storageLocation.displayName)
 
                 if isLinkedTrack, isLinkedFileUnavailable {
                     Button {
@@ -92,6 +94,8 @@ struct TrackDetailView: View {
             "Copied Into App"
         case .externalBookmark:
             "Linked In Place"
+        case .folderItem(let folderID, _):
+            "Linked From Folder" + (store.folder(withID: folderID).map { " “\($0.displayName)”" } ?? "")
         }
     }
 

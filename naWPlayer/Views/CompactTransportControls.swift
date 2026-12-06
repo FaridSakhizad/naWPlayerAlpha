@@ -61,12 +61,19 @@ struct CompactTransportControls: View {
         Button {
             player.togglePlayPause()
         } label: {
-            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.title3)
-                .frame(width: transportControlSize.width, height: transportControlSize.height)
+            Group {
+                if player.playbackState == .loading {
+                    // e.g. a linked track being downloaded from iCloud
+                    ProgressView()
+                } else {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3)
+                }
+            }
+            .frame(width: transportControlSize.width, height: transportControlSize.height)
         }
         .buttonStyle(.borderedProminent)
-        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+        .accessibilityLabel(player.playbackState == .loading ? "Loading" : (player.isPlaying ? "Pause" : "Play"))
     }
 
     private var nextButton: some View {

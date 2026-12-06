@@ -1,7 +1,11 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
+/// Imports a single audio file. Stateless and not actor-isolated, so several files can
+/// be processed concurrently off the main thread. The bulk job (concurrency, batching,
+/// progress, de-duplication) lives in `ImportManager`.
 struct DocumentImportService {
     enum ImportMode: String, CaseIterable, Identifiable {
         case copyIntoApp
@@ -21,75 +25,152 @@ struct DocumentImportService {
 
     enum ImportError: LocalizedError {
         case unsupportedFile
-        case noImportableFiles([SkippedImport])
+        case downloadTimedOut
+        case downloadFailed(String)
+        case unreadable(String)
+        case insufficientStorage
 
         var errorDescription: String? {
             switch self {
             case .unsupportedFile:
-                "The selected file is not a supported audio file."
-            case .noImportableFiles(let skipped):
-                Self.noImportableFilesMessage(skipped)
+                "Not a supported audio file, or the file is damaged."
+            case .downloadTimedOut:
+                "Couldn't download from iCloud in time."
+            case .downloadFailed(let details):
+                "Couldn't download from iCloud: \(details)"
+            case .unreadable(let details):
+                "Couldn't read the file: \(details)"
+            case .insufficientStorage:
+                "Not enough free space on this iPhone."
             }
         }
 
-        private static func noImportableFilesMessage(_ skipped: [SkippedImport]) -> String {
-            guard !skipped.isEmpty else {
-                return "None of the selected files could be imported."
+        /// Failures that may succeed on a second attempt (network / provider issues).
+        var isRetryable: Bool {
+            switch self {
+            case .downloadTimedOut, .downloadFailed, .unreadable, .insufficientStorage:
+                true
+            case .unsupportedFile:
+                false
             }
-            let details = skipped
-                .prefix(3)
-                .map { "\($0.fileName): \($0.reason)" }
-                .joined(separator: "\n")
-            let suffix = skipped.count > 3 ? "\nAnd \(skipped.count - 3) more." : ""
-            return "None of the selected files could be imported.\n\(details)\(suffix)"
         }
     }
 
-    static let supportedTypes: [UTType] = AudioCodecRegistry.shared.supportedFormats.map(\.defaultUTType)
+    /// Progress signals for the UI while a file waits for iCloud.
+    enum Event: Sendable {
+        case waitingForDownload
+        case downloadFinished
+    }
 
-    struct ImportResult {
-        let imported: [AudioTrack]
-        let skipped: [SkippedImport]
+    struct Destination: Sendable {
+        let tracksDirectory: URL
+        let artworkDirectory: URL
+    }
+
+    /// Where a file from a linked folder will live in the library.
+    struct FolderLink: Sendable {
+        let folderID: UUID
+        let relativePath: String
     }
 
     struct SkippedImport: Identifiable, Equatable {
         let id = UUID()
-        let fileName: String
+        let url: URL
         let reason: String
+        let isRetryable: Bool
+
+        var fileName: String { url.lastPathComponent }
     }
 
-    func importFiles(from urls: [URL], into store: LibraryStore, mode: ImportMode) async -> Result<ImportResult, Error> {
-        do {
-            try await MainActor.run { try store.ensureDirectories() }
-            var imported: [AudioTrack] = []
-            var skipped: [SkippedImport] = []
-            for url in urls {
-                do {
-                    let track = try await importOne(url: url, into: store, mode: mode)
-                    imported.append(track)
-                } catch {
-                    skipped.append(SkippedImport(
-                        fileName: url.lastPathComponent,
-                        reason: error.localizedDescription
-                    ))
-                }
+    static let supportedTypes: [UTType] = AudioCodecRegistry.shared.supportedFormats.map(\.defaultUTType)
+
+    /// Seconds to wait for one iCloud file to download before giving up on it.
+    static let downloadTimeout: TimeInterval = 180
+    /// Longest side of stored artwork, in pixels (enough for the 180pt detail view @3x).
+    static let artworkMaxPixelSize = 600
+
+    // MARK: - Folder listing
+
+    /// Audio files directly inside `folder` — subfolders are not entered — sorted the
+    /// way the Files app sorts names. Reads metadata only; nothing is downloaded.
+    /// The caller must hold security-scoped access to the folder.
+    static func audioFiles(inFolder folder: URL) throws -> [URL] {
+        var listing: [URL] = []
+        var listingError: Error?
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(
+            readingItemAt: folder,
+            options: .immediatelyAvailableMetadataOnly,
+            error: &coordinationError
+        ) { readURL in
+            do {
+                listing = try FileManager.default.contentsOfDirectory(
+                    at: readURL,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: []
+                )
+            } catch {
+                listingError = error
             }
-            let tracksToAdd = imported
-            if !tracksToAdd.isEmpty {
-                await MainActor.run { store.addTracks(tracksToAdd) }
-                return .success(ImportResult(imported: imported, skipped: skipped))
+        }
+        if let error = coordinationError ?? listingError {
+            throw error
+        }
+
+        let placeholderSuffix = ".icloud"
+        var seenNames = Set<String>()
+        var files: [URL] = []
+        for entry in listing {
+            var name = entry.lastPathComponent
+            if name.hasPrefix(".") {
+                // On iOS 15/16 a file that isn't downloaded is listed as a hidden
+                // placeholder ".Song.mp3.icloud"; other hidden files are ignored.
+                guard name.hasSuffix(placeholderSuffix), name.count > placeholderSuffix.count + 1 else { continue }
+                name = String(name.dropFirst().dropLast(placeholderSuffix.count))
+            } else if (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                continue
             }
-            return .failure(ImportError.noImportableFiles(skipped))
-        } catch {
-            return .failure(error)
+
+            // Built from the picked folder URL (not the coordinator's) so the folder's
+            // security scope covers it.
+            let fileURL = folder.appendingPathComponent(name)
+            guard AudioFileFormat.from(url: fileURL) != nil, seenNames.insert(name).inserted else { continue }
+            files.append(fileURL)
+        }
+
+        return files.sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
         }
     }
 
-    private func importOne(url: URL, into store: LibraryStore, mode: ImportMode) async throws -> AudioTrack {
-        let canAccess = url.startAccessingSecurityScopedResource()
+    // MARK: - Single file
+
+    /// Imports one file. Returns nil when `isDuplicate` reports the file is already in
+    /// the library. Throws `ImportError` or `CancellationError`.
+    ///
+    /// - Parameter evictCloudCopy: the file was only in iCloud before this import
+    ///   started. Its downloaded copy is evicted afterwards unless a linked track now
+    ///   relies on it: copy mode doesn't take the space twice, and skipped files don't
+    ///   take any.
+    /// - Parameter scopeURL: the folder whose security scope grants access, for files
+    ///   found by listing a picked folder. Nil for individually picked files.
+    /// - Parameter folderLink: in link mode, store the track relative to this linked
+    ///   folder instead of creating a bookmark per file.
+    func importFile(
+        at url: URL,
+        mode: ImportMode,
+        scopeURL: URL? = nil,
+        folderLink: FolderLink? = nil,
+        evictCloudCopy: Bool,
+        destination: Destination,
+        isDuplicate: @Sendable (String) async -> Bool,
+        onEvent: @escaping @Sendable (Event) -> Void
+    ) async throws -> AudioTrack? {
+        let accessURL = scopeURL ?? url
+        let canAccess = accessURL.startAccessingSecurityScopedResource()
         defer {
             if canAccess {
-                url.stopAccessingSecurityScopedResource()
+                accessURL.stopAccessingSecurityScopedResource()
             }
         }
 
@@ -97,34 +178,122 @@ struct DocumentImportService {
             throw ImportError.unsupportedFile
         }
 
+        try checkFreeSpace(for: url, mode: mode, destination: destination)
+
+        do {
+            try await CloudFile.ensureDownloaded(
+                url,
+                timeout: Self.downloadTimeout,
+                onWaiting: { onEvent(.waitingForDownload) },
+                onFinished: { onEvent(.downloadFinished) }
+            )
+        } catch CloudFile.DownloadError.timedOut {
+            throw ImportError.downloadTimedOut
+        } catch CloudFile.DownloadError.failed(let details) {
+            throw ImportError.downloadFailed(details)
+        }
+        // Runs before the security-scope defer above (defers run in reverse order).
+        var keepsDownloadedCopy = false
+        defer {
+            if evictCloudCopy, !keepsDownloadedCopy {
+                CloudFile.evict(url)
+            }
+        }
+        try Task.checkCancellation()
+
+        let fingerprint = Self.fingerprint(for: url)
+        if let fingerprint, await isDuplicate(fingerprint) {
+            // A linked track already in the library may point at this very file.
+            keepsDownloadedCopy = mode == .linkInPlace
+            return nil
+        }
+
         switch mode {
         case .copyIntoApp:
-            return try await copyIntoApp(url: url, store: store)
+            return try await copyIntoApp(url: url, destination: destination, fingerprint: fingerprint)
         case .linkInPlace:
-            return try await linkInPlace(url: url, store: store)
+            // Linked files stay downloaded so they play offline.
+            let track = try await linkInPlace(url: url, folderLink: folderLink, destination: destination, fingerprint: fingerprint)
+            keepsDownloadedCopy = true
+            return track
         }
     }
 
-    private func copyIntoApp(url: URL, store: LibraryStore) async throws -> AudioTrack {
+    private func copyIntoApp(url: URL, destination: Destination, fingerprint: String?) async throws -> AudioTrack {
         let fileID = UUID()
-        let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension
+        let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension.lowercased()
         let destinationName = "\(fileID.uuidString).\(ext)"
-        let destinationURL = await MainActor.run {
-            store.tracksDirectory.appendingPathComponent(destinationName)
-        }
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
-        }
-        try FileManager.default.copyItem(at: url, to: destinationURL)
+        let destinationURL = destination.tracksDirectory.appendingPathComponent(destinationName)
+
         do {
-            try AudioCodecRegistry.shared.validateFile(at: destinationURL)
+            try await Self.coordinatedRead(url) { readURL in
+                let fileManager = FileManager.default
+                if fileManager.fileExists(atPath: destinationURL.path) {
+                    try fileManager.removeItem(at: destinationURL)
+                }
+                try fileManager.copyItem(at: readURL, to: destinationURL)
+            }
         } catch {
-            try? FileManager.default.removeItem(at: destinationURL)
-            throw ImportError.unsupportedFile
+            throw ImportError.unreadable(error.localizedDescription)
         }
 
-        let metadata = await readMetadata(from: destinationURL)
-        let artworkFileName = try await saveArtwork(metadata.artworkData, id: fileID, store: store)
+        do {
+            try Task.checkCancellation()
+            do {
+                try AudioCodecRegistry.shared.validateFile(at: destinationURL)
+            } catch {
+                throw ImportError.unsupportedFile
+            }
+
+            let metadata = await readMetadata(from: destinationURL)
+            let artworkFileName = Self.saveArtwork(metadata.artworkData, id: fileID, directory: destination.artworkDirectory)
+
+            return AudioTrack(
+                id: fileID,
+                title: metadata.title.isEmpty ? url.deletingPathExtension().lastPathComponent : metadata.title,
+                artist: metadata.artist,
+                album: metadata.album,
+                duration: metadata.duration,
+                storageLocation: .sandbox(fileName: destinationName),
+                artworkFileName: artworkFileName,
+                sourceFingerprint: fingerprint
+            )
+        } catch {
+            // Never leave a half-imported copy behind (cancelled or invalid).
+            try? FileManager.default.removeItem(at: destinationURL)
+            throw error
+        }
+    }
+
+    private func linkInPlace(url: URL, folderLink: FolderLink?, destination: Destination, fingerprint: String?) async throws -> AudioTrack {
+        do {
+            try await Self.coordinatedRead(url) { readURL in
+                try AudioCodecRegistry.shared.validateFile(at: readURL)
+            }
+        } catch {
+            throw ImportError.unsupportedFile
+        }
+        try Task.checkCancellation()
+
+        let fileID = UUID()
+        let storageLocation: TrackStorageLocation
+        if let folderLink {
+            storageLocation = .folderItem(folderID: folderLink.folderID, relativePath: folderLink.relativePath)
+        } else {
+            do {
+                let bookmarkData = try url.bookmarkData(
+                    options: [],
+                    includingResourceValuesForKeys: nil,
+                    relativeTo: nil
+                )
+                storageLocation = .externalBookmark(bookmarkData: bookmarkData, displayName: url.lastPathComponent)
+            } catch {
+                throw ImportError.unreadable(error.localizedDescription)
+            }
+        }
+
+        let metadata = await readMetadata(from: url)
+        let artworkFileName = Self.saveArtwork(metadata.artworkData, id: fileID, directory: destination.artworkDirectory)
 
         return AudioTrack(
             id: fileID,
@@ -132,36 +301,71 @@ struct DocumentImportService {
             artist: metadata.artist,
             album: metadata.album,
             duration: metadata.duration,
-            storageLocation: .sandbox(fileName: destinationName),
-            artworkFileName: artworkFileName
+            storageLocation: storageLocation,
+            artworkFileName: artworkFileName,
+            sourceFingerprint: fingerprint
         )
     }
 
-    private func linkInPlace(url: URL, store: LibraryStore) async throws -> AudioTrack {
-        do {
-            try AudioCodecRegistry.shared.validateFile(at: url)
-        } catch {
-            throw ImportError.unsupportedFile
+    // MARK: - Storage
+
+    /// Refuses a file that would eat into `CloudFile.storageReserve`: the copy in copy
+    /// mode, plus the download if the file is still only in iCloud.
+    private func checkFreeSpace(for url: URL, mode: ImportMode, destination: Destination) throws {
+        guard let size = CloudFile.fileSize(of: url), size > 0 else { return }
+        let downloadBytes = CloudFile.needsDownload(url) ? size : 0
+        let copyBytes = mode == .copyIntoApp ? size : 0
+        let needed = downloadBytes + copyBytes
+        guard
+            needed > 0,
+            let available = CloudFile.availableCapacity(for: destination.tracksDirectory)
+        else {
+            return
         }
+        if available - needed < CloudFile.storageReserve {
+            throw ImportError.insufficientStorage
+        }
+    }
 
-        let fileID = UUID()
-        let bookmarkData = try url.bookmarkData(
-            options: [],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        let metadata = await readMetadata(from: url)
-        let artworkFileName = try await saveArtwork(metadata.artworkData, id: fileID, store: store)
+    // MARK: - File access
 
-        return AudioTrack(
-            id: fileID,
-            title: metadata.title.isEmpty ? url.deletingPathExtension().lastPathComponent : metadata.title,
-            artist: metadata.artist,
-            album: metadata.album,
-            duration: metadata.duration,
-            storageLocation: .externalBookmark(bookmarkData: bookmarkData, displayName: url.lastPathComponent),
-            artworkFileName: artworkFileName
-        )
+    /// Coordinated read: makes third-party file providers (and iCloud) materialize the
+    /// file before we touch it. Runs on a GCD queue because `NSFileCoordinator` blocks.
+    private static func coordinatedRead(_ url: URL, _ body: @escaping (URL) throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let coordinator = NSFileCoordinator()
+                var coordinationError: NSError?
+                var bodyError: Error?
+                coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError) { readURL in
+                    do {
+                        try body(readURL)
+                    } catch {
+                        bodyError = error
+                    }
+                }
+                if let error = coordinationError ?? bodyError {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    // MARK: - Fingerprint, metadata, artwork
+
+    /// "name|size" of the source file. Read after download, when the size is reliable.
+    static func fingerprint(for url: URL) -> String? {
+        var url = url
+        url.removeAllCachedResourceValues()
+        guard
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .totalFileSizeKey]),
+            let size = values.fileSize ?? values.totalFileSize
+        else {
+            return nil
+        }
+        return "\(url.lastPathComponent.lowercased())|\(size)"
     }
 
     private func readMetadata(from url: URL) async -> (title: String, artist: String, album: String, duration: TimeInterval, artworkData: Data?) {
@@ -195,13 +399,32 @@ struct DocumentImportService {
         return (title, artist, album, duration.isFinite ? duration : 0, artworkData)
     }
 
-    private func saveArtwork(_ data: Data?, id: UUID, store: LibraryStore) async throws -> String? {
-        guard let data else { return nil }
-        let fileName = "\(id.uuidString).artwork"
-        let url = await MainActor.run {
-            store.artworkDirectory.appendingPathComponent(fileName)
+    /// Stores artwork downscaled to `artworkMaxPixelSize` as JPEG. Embedded covers are
+    /// often 3000×3000; decoding those for every list row would exhaust memory on old devices.
+    private static func saveArtwork(_ data: Data?, id: UUID, directory: URL) -> String? {
+        guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: artworkMaxPixelSize
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
+            return nil
         }
-        try data.write(to: url, options: .atomic)
-        return fileName
+
+        let fileName = "\(id.uuidString).artwork"
+        let url = directory.appendingPathComponent(fileName)
+        guard let imageDestination = CGImageDestinationCreateWithURL(
+            url as CFURL,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.85]
+        CGImageDestinationAddImage(imageDestination, image, properties as CFDictionary)
+        return CGImageDestinationFinalize(imageDestination) ? fileName : nil
     }
 }

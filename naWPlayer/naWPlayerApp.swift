@@ -16,6 +16,7 @@ struct naWPlayerApp: App {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(player)
+                .environmentObject(player.progress)
                 .environmentObject(themeManager)
                 .task {
                     player.attachStore(store)

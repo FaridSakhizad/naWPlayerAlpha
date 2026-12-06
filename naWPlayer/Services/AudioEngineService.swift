@@ -17,17 +17,62 @@ final class AudioEngineService {
     private let eqNode = AVAudioUnitEQ(numberOfBands: EQPreset.bandFrequencies.count)
     private var audioFile: AVAudioFile?
     private var currentEngineFormat: AVAudioFormat?
+    private var segmentStartTime: TimeInterval = 0
+    private var configurationObserver: NSObjectProtocol?
+
+    /// Called (on an arbitrary thread) when the system stops the engine because the
+    /// audio hardware configuration changed (e.g. headphones / Bluetooth connected).
+    var onConfigurationChange: (() -> Void)?
 
     var volume: Float {
         get { playerNode.volume }
         set { playerNode.volume = newValue }
     }
 
-    init() {
-        configureEngine()
+    var isEngineRunning: Bool {
+        engine.isRunning
     }
 
-    func play() {
+    /// Current playback position of the scheduled segment, measured by the render clock.
+    /// Returns nil when the player node isn't rendering (stopped, or engine not running).
+    var currentTime: TimeInterval? {
+        guard
+            engine.isRunning,
+            let nodeTime = playerNode.lastRenderTime,
+            nodeTime.isSampleTimeValid,
+            let playerTime = playerNode.playerTime(forNodeTime: nodeTime),
+            playerTime.sampleRate > 0
+        else {
+            return nil
+        }
+        return segmentStartTime + max(0, Double(playerTime.sampleTime) / playerTime.sampleRate)
+    }
+
+    init() {
+        configureEngine()
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: nil
+        ) { [weak self] _ in
+            self?.onConfigurationChange?()
+        }
+    }
+
+    deinit {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+        }
+    }
+
+    /// Starts the engine if the system stopped it (interruption, route/config change),
+    /// then resumes the player node. Calling `playerNode.play()` on a stopped engine
+    /// raises an Objective-C exception, so the engine must always be running first.
+    func play() throws {
+        if !engine.isRunning {
+            engine.prepare()
+            try engine.start()
+        }
         playerNode.play()
     }
 
@@ -64,11 +109,22 @@ final class AudioEngineService {
             throw AudioEngineServiceError.emptyFile
         }
 
-        playerNode.scheduleSegment(file, startingFrame: startFrame, frameCount: frameCount, at: nil) {
+        segmentStartTime = Double(startFrame) / sampleRate
+
+        // .dataPlayed fires when the audio has actually been heard, not merely read
+        // from the file, so the end of the track isn't cut off.
+        playerNode.scheduleSegment(
+            file,
+            startingFrame: startFrame,
+            frameCount: frameCount,
+            at: nil,
+            completionCallbackType: .dataPlayed
+        ) { _ in
             completion()
         }
 
         if !engine.isRunning {
+            engine.prepare()
             try engine.start()
         }
         if startsPlayback {

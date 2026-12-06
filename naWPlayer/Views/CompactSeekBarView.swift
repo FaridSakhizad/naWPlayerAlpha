@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CompactSeekBarView: View {
     @EnvironmentObject private var player: AudioPlayerService
+    @EnvironmentObject private var progress: PlaybackProgress
     @Environment(\.playerTheme) private var theme
 
     private var duration: TimeInterval {
@@ -9,7 +10,7 @@ struct CompactSeekBarView: View {
     }
 
     private var remaining: TimeInterval {
-        duration - player.elapsed
+        max(0, duration - progress.elapsed)
     }
 
     var body: some View {
@@ -21,7 +22,7 @@ struct CompactSeekBarView: View {
 
             PlayerTappableSlider(
                 value: Binding(
-                    get: { player.elapsed },
+                    get: { progress.elapsed },
                     set: { player.seek(to: min(max($0, 0), duration)) }
                 ),
                 range: 0...max(duration, 1)

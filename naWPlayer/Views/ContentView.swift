@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum AppSection: String, CaseIterable, Identifiable {
     case library = "Library"
@@ -41,17 +42,20 @@ struct ContentView: View {
     @State private var playlistEditMode: EditMode = .inactive
     @State private var activePlaylistID: Playlist.ID?
     @State private var showingLibraryImport = false
+    @State private var showingFolderImport = false
+    @State private var showingAddMusicOptions = false
     @State private var libraryImportMode: DocumentImportService.ImportMode = PlayerSettingsStore().loadDefaultImportMode()
     @State private var showingLibrarySort = false
     @State private var showingPlaylistTrackPicker = false
     @State private var importError: String?
-    @State private var isImporting = false
-    private let importer = DocumentImportService()
+    // @State, not @StateObject: ContentView only calls into the manager. Observing it
+    // here would re-render the whole UI on every imported file; ImportStatusView observes.
+    @State private var importManager = ImportManager()
 
     var body: some View {
         ThemedRoot {
             VStack(spacing: 0) {
-                NavigationStack {
+                AppNavigation {
                     Group {
                         switch selectedSection {
                         case .library:
@@ -59,6 +63,7 @@ struct ContentView: View {
                                 store: store,
                                 scrollTargetID: $libraryScrollTargetID,
                                 isImportingPresented: $showingLibraryImport,
+                                isFolderImportPresented: $showingFolderImport,
                                 importMode: $libraryImportMode,
                                 isSortPresented: $showingLibrarySort,
                                 libraryEditMode: $libraryEditMode,
@@ -79,6 +84,8 @@ struct ContentView: View {
                         }
                     }
                 }
+
+                ImportStatusView(manager: importManager)
 
                 CompactPlayerView(
                     selectedSection: selectedSection,
@@ -108,7 +115,7 @@ struct ContentView: View {
                     },
                     onAddMusic: {
                         libraryImportMode = PlayerSettingsStore().loadDefaultImportMode()
-                        showingLibraryImport = true
+                        showingAddMusicOptions = true
                     },
                     onAddTrackToPlaylist: {
                         showingPlaylistTrackPicker = true
@@ -167,9 +174,12 @@ struct ContentView: View {
                 Text("The selected tracks will be added to the new playlist.")
             }
             .sheet(isPresented: $showingLibraryImport) {
+                // Always open in place: with asCopy the system copies (and downloads from
+                // iCloud) every picked file before returning — no progress, no cancel, and
+                // large selections appear to hang. ImportManager copies files itself.
                 DocumentPickerView(
                     allowedContentTypes: DocumentImportService.supportedTypes,
-                    asCopy: libraryImportMode == .copyIntoApp
+                    asCopy: false
                 ) { result in
                     showingLibraryImport = false
                     if case .success(let urls) = result, !urls.isEmpty {
@@ -179,15 +189,39 @@ struct ContentView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showingFolderImport) {
+                DocumentPickerView(
+                    allowedContentTypes: [.folder],
+                    asCopy: false
+                ) { result in
+                    showingFolderImport = false
+                    if case .success(let folders) = result {
+                        importFolders(folders)
+                    } else if case .failure(let error) = result {
+                        importError = error.localizedDescription
+                    }
+                }
+            }
+            .confirmationDialog("Add Music", isPresented: $showingAddMusicOptions, titleVisibility: .visible) {
+                Button("Choose a Folder…") {
+                    showingFolderImport = true
+                }
+                Button("Choose Files…") {
+                    showingLibraryImport = true
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("A folder adds the audio files directly inside it. Subfolders are not included.")
+            }
             .sheet(isPresented: $showingAppMenu) {
                 AppMenuView(selectedSection: selectedSection) { section in
                     selectedSection = section
                     showingAppMenu = false
                 }
-                .presentationDetents([.medium])
+                .compactSheet()
             }
             .fullScreenCover(isPresented: $showingPlaylistTrackPicker) {
-                NavigationStack {
+                AppNavigation {
                     AddTracksToPlaylistView(tracks: store.tracks) { tracks in
                         if let activePlaylistID {
                             store.addTrackIDs(tracks.map(\.id), toPlaylistID: activePlaylistID)
@@ -204,7 +238,7 @@ struct ContentView: View {
                 }
             }
             .fullScreenCover(isPresented: $showingSearch) {
-                NavigationStack {
+                AppNavigation {
                     SearchTracksView(tracks: store.tracks) { track in
                         showingSearch = false
                         selectedSection = .library
@@ -221,33 +255,31 @@ struct ContentView: View {
                     }
                 }
             }
-            .overlay {
-                if isImporting {
-                    ProgressView("Importing")
-                        .playerPanel()
-                }
-            }
         }
     }
 
     private func importFiles(_ urls: [URL]) {
-        isImporting = true
-        let playlistIDForImport = selectedSection == .playlist ? activePlaylistID : nil
-        Task {
-            let result = await importer.importFiles(from: urls, into: store, mode: libraryImportMode)
-            isImporting = false
-            switch result {
-            case .success(let importResult):
-                if let playlistIDForImport {
-                    store.addTrackIDs(importResult.imported.map(\.id), toPlaylistID: playlistIDForImport)
-                }
-                if !importResult.skipped.isEmpty {
-                    importError = Self.partialImportMessage(for: importResult)
-                }
-            case .failure(let error):
-                importError = error.localizedDescription
-            }
+        importManager.start(
+            urls: urls,
+            mode: libraryImportMode,
+            store: store,
+            addingToPlaylist: playlistIDForImport
+        )
+    }
+
+    private func importFolders(_ folders: [URL]) {
+        for folder in folders {
+            importManager.start(
+                folder: folder,
+                mode: libraryImportMode,
+                store: store,
+                addingToPlaylist: playlistIDForImport
+            )
         }
+    }
+
+    private var playlistIDForImport: UUID? {
+        selectedSection == .playlist ? activePlaylistID : nil
     }
 
     private func deleteMarkedLibraryTracks() {
@@ -289,15 +321,6 @@ struct ContentView: View {
         markedLibraryTrackIDs.removeAll()
         libraryEditMode = .inactive
     }
-
-    private static func partialImportMessage(for result: DocumentImportService.ImportResult) -> String {
-        let skippedNames = result.skipped
-            .prefix(3)
-            .map { "\($0.fileName): \($0.reason)" }
-            .joined(separator: "\n")
-        let suffix = result.skipped.count > 3 ? "\nAnd \(result.skipped.count - 3) more." : ""
-        return "Imported \(result.imported.count) file(s). Skipped \(result.skipped.count):\n\(skippedNames)\(suffix)"
-    }
 }
 
 private struct AppMenuView: View {
@@ -334,8 +357,8 @@ private struct AboutView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("App", value: "naWPlayer")
-                LabeledContent("Minimum iOS", value: "16+")
+                LabeledRow("App", value: "naWPlayer")
+                LabeledRow("Minimum iOS", value: "16+")
                 Text("A local music player with queue-first controls, playlist editing, themes, lock screen metadata, and a 10-band equalizer.")
                     .font(.footnote)
             }
