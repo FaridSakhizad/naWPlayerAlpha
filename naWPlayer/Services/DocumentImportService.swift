@@ -245,7 +245,7 @@ struct DocumentImportService {
                 throw ImportError.unsupportedFile
             }
 
-            let metadata = await readMetadata(from: destinationURL)
+            let metadata = await Self.readMetadata(from: destinationURL)
             let artworkFileName = Self.saveArtwork(metadata.artworkData, id: fileID, directory: destination.artworkDirectory)
 
             return AudioTrack(
@@ -292,7 +292,7 @@ struct DocumentImportService {
             }
         }
 
-        let metadata = await readMetadata(from: url)
+        let metadata = await Self.readMetadata(from: url)
         let artworkFileName = Self.saveArtwork(metadata.artworkData, id: fileID, directory: destination.artworkDirectory)
 
         return AudioTrack(
@@ -304,6 +304,87 @@ struct DocumentImportService {
             storageLocation: storageLocation,
             artworkFileName: artworkFileName,
             sourceFingerprint: fingerprint
+        )
+    }
+
+    // MARK: - Fast link (two-phase import)
+
+    /// Phase 1 of a link-mode import: records where the file is, with its file name as
+    /// the title, in milliseconds. Nothing is downloaded or read here; iCloud is asked
+    /// to bring the file down in the background (the system keeps downloading even if
+    /// the app is suspended), and `MetadataEnricher` reads tags once it arrives.
+    /// Damaged files are found when played, not here.
+    func linkQuickly(
+        at url: URL,
+        scopeURL: URL? = nil,
+        folderLink: FolderLink? = nil,
+        isDuplicate: @Sendable (String) async -> Bool
+    ) async throws -> AudioTrack? {
+        let accessURL = scopeURL ?? url
+        let canAccess = accessURL.startAccessingSecurityScopedResource()
+        defer {
+            if canAccess {
+                accessURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        guard AudioFileFormat.from(url: url) != nil else {
+            throw ImportError.unsupportedFile
+        }
+
+        let fingerprint = Self.fingerprint(for: url)
+        if let fingerprint, await isDuplicate(fingerprint) {
+            return nil
+        }
+
+        let storageLocation: TrackStorageLocation
+        if let folderLink {
+            storageLocation = .folderItem(folderID: folderLink.folderID, relativePath: folderLink.relativePath)
+        } else {
+            do {
+                let bookmarkData = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+                storageLocation = .externalBookmark(bookmarkData: bookmarkData, displayName: url.lastPathComponent)
+            } catch {
+                throw ImportError.unreadable(error.localizedDescription)
+            }
+        }
+
+        // Linked files are kept on the device for offline play (space was checked
+        // before the import started).
+        CloudFile.requestDownloadIfNeeded(url)
+
+        return AudioTrack(
+            title: url.deletingPathExtension().lastPathComponent,
+            duration: 0,
+            storageLocation: storageLocation,
+            sourceFingerprint: fingerprint,
+            metadataPending: true
+        )
+    }
+
+    /// Phase 2: reads tags, duration and artwork of a file that is on the device.
+    /// The caller has checked it's downloaded; `scopeURL` grants access.
+    static func readTags(
+        trackID: UUID,
+        fileURL: URL,
+        scopeURL: URL,
+        artworkDirectory: URL
+    ) async -> TrackMetadataUpdate {
+        let canAccess = scopeURL.startAccessingSecurityScopedResource()
+        defer {
+            if canAccess {
+                scopeURL.stopAccessingSecurityScopedResource()
+            }
+        }
+        let metadata = await readMetadata(from: fileURL)
+        return TrackMetadataUpdate(
+            trackID: trackID,
+            title: metadata.title,
+            artist: metadata.artist,
+            album: metadata.album,
+            duration: metadata.duration,
+            artworkFileName: saveArtwork(metadata.artworkData, id: trackID, directory: artworkDirectory),
+            sourceFingerprint: fingerprint(for: fileURL)
         )
     }
 
@@ -368,7 +449,7 @@ struct DocumentImportService {
         return "\(url.lastPathComponent.lowercased())|\(size)"
     }
 
-    private func readMetadata(from url: URL) async -> (title: String, artist: String, album: String, duration: TimeInterval, artworkData: Data?) {
+    private static func readMetadata(from url: URL) async -> (title: String, artist: String, album: String, duration: TimeInterval, artworkData: Data?) {
         let asset = AVURLAsset(url: url)
         var duration: TimeInterval = 0
         if let loadedDuration = try? await asset.load(.duration) {

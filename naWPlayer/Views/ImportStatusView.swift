@@ -4,6 +4,7 @@ import SwiftUI
 /// an import runs; tracks appear as each batch is saved.
 struct ImportStatusView: View {
     @ObservedObject var manager: ImportManager
+    @EnvironmentObject private var enricher: MetadataEnricher
     @Environment(\.playerTheme) private var theme
     @State private var showingReport = false
 
@@ -103,6 +104,11 @@ struct ImportStatusView: View {
         }
     }
 
+    private static func formatDuration(_ duration: TimeInterval) -> String {
+        let seconds = Int(duration.rounded())
+        return seconds < 60 ? "\(max(seconds, 1)) s" : "\(seconds / 60) min \(seconds % 60) s"
+    }
+
     private static func shortageMessage(_ shortage: ImportManager.SpaceShortage) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
@@ -151,7 +157,13 @@ struct ImportStatusView: View {
         if !progress.skipped.isEmpty {
             parts.append("\(progress.skipped.count) skipped")
         }
+        if let duration = progress.duration {
+            parts.append("took \(Self.formatDuration(duration))")
+        }
         var text = parts.joined(separator: " · ")
+        if progress.isFinished, enricher.waitingForCloudCount > 0 {
+            text += "\nTitles and artwork for \(enricher.waitingForCloudCount) tracks will appear as they download from iCloud."
+        }
         if progress.stoppedForStorage {
             text += "\nFree up space, then pick the same files again. Files already added are skipped."
         } else if progress.wasInterrupted || progress.wasCancelled {

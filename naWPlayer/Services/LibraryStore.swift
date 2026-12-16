@@ -1,5 +1,17 @@
 import Foundation
 
+/// Tags read for a track after a fast import (see `MetadataEnricher`). Nil or empty
+/// fields leave the track's current value.
+struct TrackMetadataUpdate: Sendable {
+    let trackID: UUID
+    var title: String?
+    var artist: String?
+    var album: String?
+    var duration: TimeInterval?
+    var artworkFileName: String?
+    var sourceFingerprint: String?
+}
+
 /// On-disk library format.
 /// - v1: tracks, playlists.
 /// - v2: + `folders` (linked folders) and `TrackStorageLocation.folderItem`.
@@ -49,14 +61,18 @@ final class LibraryStore: ObservableObject {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private let fileManager = FileManager.default
+    private let rootDirectory: URL?
 
-    init() {
+    /// - Parameter directory: where the library lives. Nil (the app) means the app's
+    ///   Documents folder; tests pass a temporary directory.
+    init(directory: URL? = nil) {
+        rootDirectory = directory
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         load()
     }
 
     var documentsURL: URL {
-        fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        rootDirectory ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
     var tracksDirectory: URL {
@@ -120,6 +136,27 @@ final class LibraryStore: ObservableObject {
         guard tracks[index].storageLocation != location else { return }
         tracks[index].storageLocation = location
         save()
+    }
+
+    /// Applies tags read in the background and clears `metadataPending`, with one save.
+    func applyMetadata(_ updates: [TrackMetadataUpdate]) {
+        var changed = false
+        for update in updates {
+            guard let index = tracks.firstIndex(where: { $0.id == update.trackID }) else { continue }
+            var track = tracks[index]
+            if let title = update.title, !title.isEmpty { track.title = title }
+            if let artist = update.artist, !artist.isEmpty { track.artist = artist }
+            if let album = update.album, !album.isEmpty { track.album = album }
+            if let duration = update.duration, duration > 0 { track.duration = duration }
+            if let artworkFileName = update.artworkFileName { track.artworkFileName = artworkFileName }
+            if track.sourceFingerprint == nil { track.sourceFingerprint = update.sourceFingerprint }
+            track.metadataPending = nil
+            tracks[index] = track
+            changed = true
+        }
+        if changed {
+            save()
+        }
     }
 
     // MARK: - Linked folders

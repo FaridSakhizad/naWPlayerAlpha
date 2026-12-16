@@ -18,6 +18,7 @@
 		0A1000080000000000000008 /* DocumentImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000080000000000000008 /* DocumentImportService.swift */; };
 		0A1000C4000000000000C4C4 /* CloudFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000C4000000000000C4C4 /* CloudFile.swift */; };
 		0A1000C2000000000000C2C2 /* ImportManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000C2000000000000C2C2 /* ImportManager.swift */; };
+		0A1000C6000000000000C6C6 /* MetadataEnricher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000C6000000000000C6C6 /* MetadataEnricher.swift */; };
 		0A1000090000000000000009 /* ThemeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000090000000000000009 /* ThemeManager.swift */; };
 		0A10000A000000000000000A /* AudioPlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A20000A000000000000000A /* AudioPlayerService.swift */; };
 		0A10000B000000000000000B /* LibraryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A20000B000000000000000B /* LibraryViewModel.swift */; };
@@ -59,7 +60,18 @@
 		0A1000300000000000000030 /* TrackFileResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000330000000000000033 /* TrackFileResolver.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		0AB000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A6000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0A4000010000000000000001;
+			remoteInfo = naWPlayer;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		0A20F0010000000000000001 /* naWPlayerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = naWPlayerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A2000010000000000000001 /* naWPlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = naWPlayerApp.swift; sourceTree = "<group>"; };
 		0A2000020000000000000002 /* AudioTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTrack.swift; sourceTree = "<group>"; };
 		0A2000030000000000000003 /* Playlist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playlist.swift; sourceTree = "<group>"; };
@@ -71,6 +83,7 @@
 		0A2000080000000000000008 /* DocumentImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentImportService.swift; sourceTree = "<group>"; };
 		0A2000C4000000000000C4C4 /* CloudFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudFile.swift; sourceTree = "<group>"; };
 		0A2000C2000000000000C2C2 /* ImportManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportManager.swift; sourceTree = "<group>"; };
+		0A2000C6000000000000C6C6 /* MetadataEnricher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataEnricher.swift; sourceTree = "<group>"; };
 		0A2000090000000000000009 /* ThemeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeManager.swift; sourceTree = "<group>"; };
 		0A20000A000000000000000A /* AudioPlayerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerService.swift; sourceTree = "<group>"; };
 		0A20000B000000000000000B /* LibraryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryViewModel.swift; sourceTree = "<group>"; };
@@ -115,8 +128,23 @@
 		0A2000330000000000000033 /* TrackFileResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackFileResolver.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0AC000010000000000000001 /* naWPlayerTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = naWPlayerTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
 /* Begin PBXFrameworksBuildPhase section */
 		0A5000020000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A5000050000000000000005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -130,6 +158,7 @@
 			isa = PBXGroup;
 			children = (
 				0A3000020000000000000002 /* naWPlayer */,
+				0AC000010000000000000001 /* naWPlayerTests */,
 				0A3000070000000000000007 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -170,6 +199,7 @@
 				0A2000080000000000000008 /* DocumentImportService.swift */,
 				0A2000C4000000000000C4C4 /* CloudFile.swift */,
 				0A2000C2000000000000C2C2 /* ImportManager.swift */,
+				0A2000C6000000000000C6C6 /* MetadataEnricher.swift */,
 				0A2000090000000000000009 /* ThemeManager.swift */,
 				0A20000A000000000000000A /* AudioPlayerService.swift */,
 				0A20001E000000000000001E /* AudioCodec.swift */,
@@ -228,6 +258,7 @@
 			isa = PBXGroup;
 			children = (
 				0A20001A000000000000001A /* naWPlayer.app */,
+				0A20F0010000000000000001 /* naWPlayerTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -261,6 +292,29 @@
 			productReference = 0A20001A000000000000001A /* naWPlayer.app */;
 			productType = "com.apple.product-type.application";
 		};
+		0A4000020000000000000002 /* naWPlayerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A8000030000000000000003 /* Build configuration list for PBXNativeTarget "naWPlayerTests" */;
+			buildPhases = (
+				0A5000040000000000000004 /* Sources */,
+				0A5000050000000000000005 /* Frameworks */,
+				0A5000060000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0AD000010000000000000001 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0AC000010000000000000001 /* naWPlayerTests */,
+			);
+			name = naWPlayerTests;
+			packageProductDependencies = (
+			);
+			productName = naWPlayerTests;
+			productReference = 0A20F0010000000000000001 /* naWPlayerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -273,6 +327,10 @@
 				TargetAttributes = {
 					0A4000010000000000000001 = {
 						CreatedOnToolsVersion = 26.3;
+					};
+					0A4000020000000000000002 = {
+						CreatedOnToolsVersion = 26.3;
+						TestTargetID = 0A4000010000000000000001;
 					};
 				};
 			};
@@ -291,12 +349,20 @@
 			projectRoot = "";
 			targets = (
 				0A4000010000000000000001 /* naWPlayer */,
+				0A4000020000000000000002 /* naWPlayerTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		0A5000030000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A5000060000000000000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -322,6 +388,7 @@
 				0A1000080000000000000008 /* DocumentImportService.swift in Sources */,
 				0A1000C4000000000000C4C4 /* CloudFile.swift in Sources */,
 				0A1000C2000000000000C2C2 /* ImportManager.swift in Sources */,
+				0A1000C6000000000000C6C6 /* MetadataEnricher.swift in Sources */,
 				0A1000090000000000000009 /* ThemeManager.swift in Sources */,
 				0A10000A000000000000000A /* AudioPlayerService.swift in Sources */,
 				0A10001B000000000000001B /* AudioCodec.swift in Sources */,
@@ -363,7 +430,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0A5000040000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0AD000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0A4000010000000000000001 /* naWPlayer */;
+			targetProxy = 0AB000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0A7000010000000000000001 /* Debug */ = {
@@ -527,6 +609,46 @@
 			};
 			name = Release;
 		};
+		0A7000050000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = P38J9B3X79;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.faridsakhizad.nawplayerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/naWPlayer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/naWPlayer";
+			};
+			name = Debug;
+		};
+		0A7000060000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = P38J9B3X79;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.faridsakhizad.nawplayerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/naWPlayer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/naWPlayer";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -544,6 +666,15 @@
 			buildConfigurations = (
 				0A7000030000000000000003 /* Debug */,
 				0A7000040000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0A8000030000000000000003 /* Build configuration list for PBXNativeTarget "naWPlayerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A7000050000000000000005 /* Debug */,
+				0A7000060000000000000006 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

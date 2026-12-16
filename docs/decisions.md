@@ -60,3 +60,19 @@ relative path, instead of one bookmark per file. Library schema bumped to v2.
 **Consequences.** One grant covers the whole folder; moving the folder only needs that
 one bookmark refreshed. A future "rescan folder" can build on `LibraryFolder`.
 Recursive import, if ever added, must be opt-in and streamed.
+
+## 2026-12 · Linking is the default; link imports are two-phase
+
+**Context.** Importing 691 songs by link took ~15 minutes: over 80% were only in
+iCloud, and the import downloaded, validated and read tags of each file before adding
+it. Copying would also have kept a second copy of every file inside the app.
+
+**Decision.** New users import by link by default (files stay where the user keeps
+them; copy remains an option). A link import only records where each file is, with its
+file name as the title, so hundreds of files appear in seconds; iCloud downloads them in
+the background, and tags and artwork are filled in as they arrive (`MetadataEnricher`).
+Damaged files are found when played. Copy mode is unchanged for now.
+
+**Consequences.** Tracks can show a file name and a cloud icon for a while. A deleted
+or moved-away file stops playing; this needs to be visible ("remove missing files" in
+the roadmap).

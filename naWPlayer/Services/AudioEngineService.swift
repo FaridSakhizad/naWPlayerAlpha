@@ -111,14 +111,14 @@ final class AudioEngineService {
 
         segmentStartTime = Double(startFrame) / sampleRate
 
-        // .dataPlayed fires when the audio has actually been heard, not merely read
+        // .dataPlayedBack fires when the audio has actually been heard, not merely read
         // from the file, so the end of the track isn't cut off.
         playerNode.scheduleSegment(
             file,
             startingFrame: startFrame,
             frameCount: frameCount,
             at: nil,
-            completionCallbackType: .dataPlayed
+            completionCallbackType: .dataPlayedBack
         ) { _ in
             completion()
         }

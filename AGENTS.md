@@ -89,6 +89,13 @@ Bulk import must survive 500+ files, some of them still in iCloud.
   only files directly inside the picked folder. Listing reads metadata only and maps
   iOS 15/16 iCloud placeholders (`.Song.mp3.icloud`) to real names. Files from a picked
   folder are accessed through the folder's security scope (`Item.scopeURL`).
+- **Link mode is two-phase** (and the default): `DocumentImportService.linkQuickly`
+  stores a bookmark/folder item with the file name as title and
+  `metadataPending = true` — no download, no `AVAudioFile` validation — and asks iCloud
+  to download the file (the system keeps downloading while the app is suspended).
+  `MetadataEnricher` then reads tags/artwork as files arrive, off the main thread, with
+  backoff polling. Keep phase 1 free of anything that reads file contents. Copy mode is
+  still one-phase (download → copy → validate → tags).
 - Duplicates are skipped by `AudioTrack.sourceFingerprint` ("name|size"), which also makes
   re-running an interrupted import safe.
 - Artwork is stored downscaled (600 px JPEG), never as the original embedded image.
@@ -104,11 +111,21 @@ add periodic timers that touch the whole view tree.
 ```sh
 xcodebuild -project naWPlayer.xcodeproj -scheme naWPlayer \
   -destination 'generic/platform=iOS Simulator' build
+
+# Unit tests (any available iPhone simulator; list them with `xcrun simctl list devices available`)
+xcodebuild -project naWPlayer.xcodeproj -scheme naWPlayer \
+  -destination 'platform=iOS Simulator,name=<iPhone model>' test
 ```
 
-There are no automated tests yet. Pure logic (`PlaybackQueue`, `LibraryStore`
-migrations) should get unit tests when touched. Audio behavior must be checked on a
-real device; when you change playback code, list which of these the user should re-run:
+Unit tests live in `naWPlayerTests/` (XCTest, `@testable import naWPlayer`). That folder is
+a file-system-synchronized group: **new test files are picked up automatically, no
+pbxproj edit** (unlike the app target, see constraint 2). Pure logic gets tests when
+touched: `PlaybackQueue`, `LibraryStore` (use `LibraryStore(directory:)` with a temp dir,
+never the real Documents folder), import helpers. Library schema changes need a test
+that loads a fixture of the previous version.
+
+Audio behavior must be checked on a real device; when you change playback code, list
+which of these the user should re-run:
 
 1. Play → incoming call → end call → press play.
 2. Connect / disconnect AirPods or wired headphones while playing.

@@ -69,6 +69,15 @@ struct TrackFileResolver {
         try await CloudFile.ensureDownloaded(scoped.fileURL, timeout: 300)
     }
 
+    /// Where a linked track's file is and which URL's security scope grants access to
+    /// it, without checking that it exists. Nil for tracks copied into the app.
+    func locateLinkedFile(for track: AudioTrack) throws -> (scopeURL: URL, fileURL: URL)? {
+        if case .sandbox = track.storageLocation { return nil }
+        let scoped = try resolveScopedURL(for: track)
+        refreshBookmarkIfNeeded(scoped, for: track)
+        return (scoped.scopeURL, scoped.fileURL)
+    }
+
     // MARK: - Bookmarks
 
     private struct ScopedURL {

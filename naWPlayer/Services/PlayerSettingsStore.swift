@@ -59,7 +59,7 @@ struct PlayerSettingsStore {
     func loadDefaultImportMode() -> DocumentImportService.ImportMode {
         userDefaults
             .string(forKey: Key.defaultImportMode)
-            .flatMap(DocumentImportService.ImportMode.init(rawValue:)) ?? .copyIntoApp
+            .flatMap(DocumentImportService.ImportMode.init(rawValue:)) ?? .linkInPlace
     }
 
     func saveDefaultImportMode(_ mode: DocumentImportService.ImportMode) {

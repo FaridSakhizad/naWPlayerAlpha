@@ -31,6 +31,12 @@ struct AudioTrack: Identifiable, Codable, Equatable, Hashable {
     /// that are already in the library. Optional so libraries saved before it existed
     /// still decode (synthesized Codable uses decodeIfPresent for optionals).
     var sourceFingerprint: String?
+    /// True while tags, duration and artwork haven't been read yet: a fast link-mode
+    /// import adds the track with its file name first, and `MetadataEnricher` fills
+    /// the rest in once the file is on the device. Optional so older libraries decode.
+    var metadataPending: Bool?
+
+    var isMetadataPending: Bool { metadataPending == true }
 
     init(
         id: UUID = UUID(),
@@ -41,7 +47,8 @@ struct AudioTrack: Identifiable, Codable, Equatable, Hashable {
         storageLocation: TrackStorageLocation,
         artworkFileName: String? = nil,
         dateAdded: Date = .now,
-        sourceFingerprint: String? = nil
+        sourceFingerprint: String? = nil,
+        metadataPending: Bool? = nil
     ) {
         self.id = id
         self.title = title
@@ -52,6 +59,7 @@ struct AudioTrack: Identifiable, Codable, Equatable, Hashable {
         self.artworkFileName = artworkFileName
         self.dateAdded = dateAdded
         self.sourceFingerprint = sourceFingerprint
+        self.metadataPending = metadataPending
     }
 }
 

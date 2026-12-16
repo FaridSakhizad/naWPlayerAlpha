@@ -44,10 +44,19 @@ struct LibraryTrackRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
 
-            Text(formatTime(track.duration))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(isCurrent ? Color.white : theme.palette.mutedText)
-                .frame(width: durationWidth, alignment: .trailing)
+            Group {
+                if track.isMetadataPending {
+                    // Added by a fast import; tags arrive with the file from iCloud.
+                    Image(systemName: "icloud.and.arrow.down")
+                        .font(.caption)
+                        .accessibilityLabel("Waiting for iCloud")
+                } else {
+                    Text(formatTime(track.duration))
+                        .font(.caption.monospacedDigit())
+                }
+            }
+            .foregroundStyle(isCurrent ? Color.white : theme.palette.mutedText)
+            .frame(width: durationWidth, alignment: .trailing)
 
             if isEditing {
                 Image(systemName: "line.3.horizontal")

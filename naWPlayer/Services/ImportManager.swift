@@ -22,6 +22,13 @@ final class ImportManager: ObservableObject {
         var wasInterrupted = false
         /// Stopped because free space dropped to `CloudFile.storageReserve`.
         var stoppedForStorage = false
+        var startedAt = Date()
+        var finishedAt: Date?
+
+        /// How long the import took, once finished.
+        var duration: TimeInterval? {
+            finishedAt.map { $0.timeIntervalSince(startedAt) }
+        }
 
         var fractionCompleted: Double {
             total > 0 ? Double(processed) / Double(total) : 0
@@ -49,6 +56,8 @@ final class ImportManager: ObservableObject {
     /// Files processed in parallel. Higher values don't help on old devices: each file
     /// is I/O + metadata parsing, and iCloud downloads are already prefetched in parallel.
     static let maxConcurrentFiles = 3
+    /// Fast link-mode imports only record a bookmark per file, so more can run at once.
+    static let maxConcurrentLinks = 8
     /// Tracks saved to the library per write.
     static let batchSize = 25
     /// How many upcoming cloud-only files iCloud downloads ahead of the importer.
@@ -151,7 +160,19 @@ final class ImportManager: ObservableObject {
     }
 
     /// Checks free space, then either starts the import or asks about a shortage.
-    private func prepare(_ items: [Item], store: LibraryStore) async {
+    private func prepare(_ allItems: [Item], store: LibraryStore) async {
+        // Files of a linked folder that are already in the library are known by
+        // location, without touching the file (its size may not be known yet).
+        let linkedLocations = Set(store.tracks.compactMap { track -> String? in
+            guard case .folderItem(let folderID, let relativePath) = track.storageLocation else { return nil }
+            return "\(folderID)/\(relativePath)"
+        })
+        let items = allItems.filter { item in
+            guard let link = item.folderLink else { return true }
+            return !linkedLocations.contains("\(link.folderID)/\(link.relativePath)")
+        }
+        let alreadyInLibrary = allItems.count - items.count
+
         let documentsURL = store.documentsURL
         // Sizes come from file metadata (no downloads), but 500 lookups are still
         // better kept off the main thread.
@@ -172,7 +193,7 @@ final class ImportManager: ObservableObject {
             )
             return
         }
-        enqueue(items, store: store)
+        enqueue(items, store: store, alreadyInLibrary: alreadyInLibrary)
     }
 
     /// The user chose to import as much as fits after a `spaceShortage` warning.
@@ -218,14 +239,28 @@ final class ImportManager: ObservableObject {
 
     // MARK: - Job
 
-    private func enqueue(_ items: [Item], store: LibraryStore) {
-        guard !items.isEmpty else { return }
+    private func enqueue(_ items: [Item], store: LibraryStore, alreadyInLibrary: Int = 0) {
+        guard !items.isEmpty || alreadyInLibrary > 0 else { return }
         self.store = store
 
         if isRunning, var progress {
             queuedItems.append(contentsOf: items)
-            progress.total += items.count
+            progress.total += items.count + alreadyInLibrary
+            progress.processed += alreadyInLibrary
+            progress.duplicates += alreadyInLibrary
             self.progress = progress
+            return
+        }
+
+        guard !items.isEmpty else {
+            // Everything picked is already in the library.
+            progress = Progress(
+                total: alreadyInLibrary,
+                processed: alreadyInLibrary,
+                duplicates: alreadyInLibrary,
+                isFinished: true,
+                finishedAt: Date()
+            )
             return
         }
 
@@ -247,7 +282,11 @@ final class ImportManager: ObservableObject {
         queuedItems = items
         retryableItems = []
         knownFingerprints = Set(store.tracks.compactMap(\.sourceFingerprint))
-        progress = Progress(total: items.count)
+        progress = Progress(
+            total: items.count + alreadyInLibrary,
+            processed: alreadyInLibrary,
+            duplicates: alreadyInLibrary
+        )
         beginBackgroundTask()
 
         let destination = DocumentImportService.Destination(
@@ -267,7 +306,7 @@ final class ImportManager: ObservableObject {
         await withTaskGroup(of: (URL, Result<AudioTrack?, Error>).self) { group in
             var inFlight = 0
             while true {
-                while inFlight < Self.maxConcurrentFiles, !Task.isCancelled, let item = nextItem() {
+                while inFlight < concurrencyLimit(), !Task.isCancelled, let item = nextItem() {
                     let evictCloudCopy = cloudOnlyURLs.contains(item.url)
                     group.addTask { [weak self] in
                         await ImportManager.importOne(
@@ -310,8 +349,15 @@ final class ImportManager: ObservableObject {
         return item
     }
 
-    /// Asks iCloud to start downloading a cloud-only file ahead of time (once per file).
+    /// How many files run at once: more for fast link imports (bookmark only).
+    private func concurrencyLimit() -> Int {
+        queuedItems.first?.mode == .linkInPlace ? Self.maxConcurrentLinks : Self.maxConcurrentFiles
+    }
+
+    /// Asks iCloud to start downloading an upcoming copy-mode file. (Fast link imports
+    /// request their downloads themselves, all at once: those files stay anyway.)
     private func prefetch(_ item: Item) {
+        guard item.mode == .copyIntoApp else { return }
         guard prefetchedURLs.insert(item.url).inserted else { return }
         let canAccess = item.accessURL.startAccessingSecurityScopedResource()
         defer {
@@ -351,6 +397,15 @@ final class ImportManager: ObservableObject {
         onEvent: @escaping @Sendable (DocumentImportService.Event) -> Void
     ) async -> (URL, Result<AudioTrack?, Error>) {
         do {
+            if item.mode == .linkInPlace {
+                let track = try await worker.linkQuickly(
+                    at: item.url,
+                    scopeURL: item.scopeURL,
+                    folderLink: item.folderLink,
+                    isDuplicate: isDuplicate
+                )
+                return (item.url, .success(track))
+            }
             let track = try await worker.importFile(
                 at: item.url,
                 mode: item.mode,
@@ -453,6 +508,7 @@ final class ImportManager: ObservableObject {
 
         if var progress {
             progress.isFinished = true
+            progress.finishedAt = Date()
             progress.wasCancelled = wasCancelled && !progress.wasInterrupted && !progress.stoppedForStorage
             progress.waitingForCloud = 0
             self.progress = progress
