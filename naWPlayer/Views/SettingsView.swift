@@ -28,13 +28,15 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Library") {
-                Picker("Add Music", selection: $viewModel.defaultImportMode) {
-                    ForEach(DocumentImportService.ImportMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
+            Section {
+                Toggle("Copy Music Into App", isOn: $viewModel.copyMusicIntoApp)
+            } header: {
+                Text("Library")
+            } footer: {
+                Text("Off: tracks play from where they are, such as iCloud Drive or On My iPhone. On: a copy of each new track is kept inside the app.")
+            }
 
+            Section {
                 Button(role: .destructive) {
                     confirmClear = true
                 } label: {

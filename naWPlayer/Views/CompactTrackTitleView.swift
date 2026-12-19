@@ -54,8 +54,10 @@ private struct MarqueeTrackTitle: View {
                             }
                     }
                 )
-                .offset(x: overflow > 0 ? (isAnimating ? -overflow : 0) : max(0, (proxy.size.width - textWidth) / 2))
+                .offset(x: overflow > 0 && isAnimating ? -overflow : 0)
                 .animation(overflow > 0 ? .easeInOut(duration: max(3, Double(overflow) / 18)).repeatForever(autoreverses: true) : .default, value: isAnimating)
+                // A title that fits is centred by this frame alone; a long one starts at the
+                // leading edge and scrolls.
                 .frame(width: proxy.size.width, height: proxy.size.height, alignment: overflow > 0 ? .leading : .center)
                 .clipped()
                 .onAppear {

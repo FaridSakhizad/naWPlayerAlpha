@@ -36,7 +36,7 @@
 		0A1000160000000000000016 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000160000000000000016 /* SettingsView.swift */; };
 		0A1000170000000000000017 /* PreviewData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000170000000000000017 /* PreviewData.swift */; };
 		0A1000C1000000000000C1C1 /* Compat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000C1000000000000C1C1 /* Compat.swift */; };
-		0A1000190000000000000019 /* VolumeSliderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A20001C000000000000001C /* VolumeSliderView.swift */; };
+		0A1000190000000000000019 /* PlayerTappableSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A20001C000000000000001C /* PlayerTappableSlider.swift */; };
 		0A1000220000000000000022 /* LibraryTrackRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000250000000000000025 /* LibraryTrackRow.swift */; };
 		0A1000230000000000000023 /* LibraryModals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000260000000000000026 /* LibraryModals.swift */; };
 		0A1000240000000000000024 /* CompactPlayerToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A2000270000000000000027 /* CompactPlayerToolbar.swift */; };
@@ -104,7 +104,7 @@
 		0A2000180000000000000018 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0A2000190000000000000019 /* naWPlayer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = naWPlayer.entitlements; sourceTree = "<group>"; };
 		0A20001A000000000000001A /* naWPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = naWPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0A20001C000000000000001C /* VolumeSliderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSliderView.swift; sourceTree = "<group>"; };
+		0A20001C000000000000001C /* PlayerTappableSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTappableSlider.swift; sourceTree = "<group>"; };
 		0A2000250000000000000025 /* LibraryTrackRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryTrackRow.swift; sourceTree = "<group>"; };
 		0A2000260000000000000026 /* LibraryModals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModals.swift; sourceTree = "<group>"; };
 		0A2000270000000000000027 /* CompactPlayerToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactPlayerToolbar.swift; sourceTree = "<group>"; };
@@ -243,7 +243,7 @@
 				0A2000280000000000000028 /* CompactTrackTitleView.swift */,
 				0A2000290000000000000029 /* CompactSeekBarView.swift */,
 				0A20002A000000000000002A /* CompactTransportControls.swift */,
-				0A20001C000000000000001C /* VolumeSliderView.swift */,
+				0A20001C000000000000001C /* PlayerTappableSlider.swift */,
 				0A2000350000000000000035 /* SeekHoldButton.swift */,
 				0A2000360000000000000036 /* BatchTrackReorderList.swift */,
 				0A2000130000000000000013 /* TrackDetailView.swift */,
@@ -418,7 +418,7 @@
 				0A1000250000000000000025 /* CompactTrackTitleView.swift in Sources */,
 				0A1000260000000000000026 /* CompactSeekBarView.swift in Sources */,
 				0A1000270000000000000027 /* CompactTransportControls.swift in Sources */,
-				0A1000190000000000000019 /* VolumeSliderView.swift in Sources */,
+				0A1000190000000000000019 /* PlayerTappableSlider.swift in Sources */,
 				0A1000320000000000000032 /* SeekHoldButton.swift in Sources */,
 				0A1000330000000000000033 /* BatchTrackReorderList.swift in Sources */,
 				0A1000130000000000000013 /* TrackDetailView.swift in Sources */,

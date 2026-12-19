@@ -1,59 +1,8 @@
 import SwiftUI
 
-struct VolumeSliderView: View {
-    @EnvironmentObject private var player: AudioPlayerService
-    @Environment(\.playerTheme) private var theme
-    @State private var draftVolume: Double?
-
-    private var displayedVolume: Double {
-        draftVolume ?? Double(player.volume)
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                draftVolume = nil
-                player.setVolume(0, persist: true)
-            } label: {
-                Image(systemName: player.volume == 0 ? "speaker.slash.fill" : "speaker.wave.1.fill")
-                    .foregroundStyle(theme.palette.mutedText)
-                    .frame(width: 22)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Mute")
-
-            PlayerTappableSlider(
-                value: Binding(
-                    get: { displayedVolume },
-                    set: {
-                        draftVolume = $0
-                        player.setVolume(Float($0))
-                    }
-                ),
-                range: 0...1,
-                onEditingEnded: {
-                    let finalVolume = Float(displayedVolume)
-                    player.setVolume(finalVolume, persist: true)
-                    draftVolume = nil
-                }
-            )
-
-            Button {
-                draftVolume = nil
-                player.setVolume(1, persist: true)
-            } label: {
-                Image(systemName: "speaker.wave.3.fill")
-                    .foregroundStyle(theme.palette.mutedText)
-                    .frame(width: 22)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Maximum Volume")
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Volume")
-    }
-}
-
+/// Slider that jumps to where it's tapped and follows the finger. Used by the seek bar.
+/// It only reports values; what to do with them (e.g. seek when the drag ends via
+/// `onEditingEnded`) is up to the caller.
 struct PlayerTappableSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -106,8 +55,14 @@ struct PlayerTappableSlider: View {
         return CGFloat((clamped - range.lowerBound) / (range.upperBound - range.lowerBound))
     }
 
+    /// Maps the finger to the thumb's centre, matching how the thumb is drawn, so the
+    /// thumb stays under the finger instead of drifting towards the ends.
     private func updateValue(locationX: CGFloat, width: CGFloat) {
-        let fraction = min(max(Double(locationX / max(width, 1)), 0), 1)
-        value = range.lowerBound + (range.upperBound - range.lowerBound) * fraction
+        let travel = max(width - thumbSize, 1)
+        let fraction = min(max(Double((locationX - thumbSize / 2) / travel), 0), 1)
+        let newValue = range.lowerBound + (range.upperBound - range.lowerBound) * fraction
+        if newValue != value {
+            value = newValue
+        }
     }
 }

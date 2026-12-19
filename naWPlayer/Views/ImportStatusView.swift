@@ -14,6 +14,8 @@ struct ImportStatusView: View {
         VStack(spacing: 0) {
             if let progress = manager.progress {
                 panel(for: progress)
+            } else if let message = manager.preparingMessage {
+                preparingPanel(message)
             }
         }
         .alert(
@@ -50,6 +52,19 @@ struct ImportStatusView: View {
                     Text(manager.notice ?? "")
                 }
         )
+    }
+
+    /// Between the picker closing and the import starting.
+    private func preparingPanel(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(message)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .playerPanel()
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -158,7 +173,10 @@ struct ImportStatusView: View {
             parts.append("\(progress.skipped.count) skipped")
         }
         if let duration = progress.duration {
-            parts.append("took \(Self.formatDuration(duration))")
+            if let preparation = progress.preparationDuration, preparation >= 0.5 {
+                parts.append("prepared in \(Self.formatDuration(preparation))")
+            }
+            parts.append("imported in \(Self.formatDuration(duration))")
         }
         var text = parts.joined(separator: " · ")
         if progress.isFinished, enricher.waitingForCloudCount > 0 {

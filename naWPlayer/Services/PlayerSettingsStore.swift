@@ -45,15 +45,9 @@ struct PlayerSettingsStore {
         userDefaults.set(gains, forKey: Key.eqGains)
     }
 
-    func loadVolume(default defaultVolume: Float = 1.0) -> Float {
-        guard userDefaults.object(forKey: Key.playerVolume) != nil else {
-            return defaultVolume
-        }
-        return min(max(userDefaults.float(forKey: Key.playerVolume), 0), 1)
-    }
-
-    func saveVolume(_ volume: Float) {
-        userDefaults.set(min(max(volume, 0), 1), forKey: Key.playerVolume)
+    /// Builds before December 2026 had an in-app volume slider and saved its level.
+    func removeLegacyVolume() {
+        userDefaults.removeObject(forKey: Key.playerVolume)
     }
 
     func loadDefaultImportMode() -> DocumentImportService.ImportMode {

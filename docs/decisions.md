@@ -76,3 +76,11 @@ Damaged files are found when played. Copy mode is unchanged for now.
 **Consequences.** Tracks can show a file name and a cloud icon for a while. A deleted
 or moved-away file stops playing; this needs to be visible ("remove missing files" in
 the roadmap).
+
+## 2026-12 · No synced folders for now
+
+"Select Folder With Tracks" stays a one-time add: it takes the tracks that are in the
+folder at that moment and does not watch it. Synced ("connected") folders come later,
+once the basic player is done; open questions for then: tracks removed from the library
+coming back on rescan, files that disappear while in playlists, and subfolders.
+`LibraryFolder` is kept so that sync can build on it.

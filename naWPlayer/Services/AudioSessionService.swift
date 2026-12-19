@@ -12,21 +12,43 @@ enum AudioRouteChange {
     case oldDeviceUnavailable
 }
 
+/// Owns the app's AVAudioSession.
+///
+/// The session is activated only when playback actually starts (activating it stops
+/// other apps' audio, so merely opening the app must not do it), and never on the
+/// main thread: `setActive` is a synchronous call into the system audio daemon that
+/// can block for a long time, e.g. while another app's audio is being stopped.
+/// Used from the main thread only.
 final class AudioSessionService {
     private var observers: [AnyCancellable] = []
+    private let activationQueue = DispatchQueue(label: "naWPlayer.audioSession", qos: .userInitiated)
+
+    /// Whether our session is active. Cleared when the system deactivates it
+    /// (interruption began, media services reset).
+    private(set) var isActive = false
 
     func configure(
         onInterruption: @MainActor @escaping (AudioSessionInterruption) -> Void,
         onRouteChange: @MainActor @escaping (AudioRouteChange) -> Void
     ) throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default, options: [])
-        try session.setActive(true)
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
         configureObservers(onInterruption: onInterruption, onRouteChange: onRouteChange)
     }
 
-    func activate() throws {
-        try AVAudioSession.sharedInstance().setActive(true)
+    /// Activates the session off the main thread and reports back on the main actor.
+    /// Callers check `isActive` first to skip the round trip when it's already active.
+    /// (iOS 27 adds an asynchronous `activate(options:completionHandler:)`; a
+    /// background queue does the same job on every version we support.)
+    func activate(completion: @escaping @MainActor (Result<Void, Error>) -> Void) {
+        activationQueue.async { [weak self] in
+            let result = Result { try AVAudioSession.sharedInstance().setActive(true) }
+            Task { @MainActor in
+                if case .success = result {
+                    self?.isActive = true
+                }
+                completion(result)
+            }
+        }
     }
 
     func tearDown() {
@@ -40,9 +62,24 @@ final class AudioSessionService {
         let center = NotificationCenter.default
         observers = [
             center.publisher(for: AVAudioSession.interruptionNotification)
-                .sink { notification in
+                .sink { [weak self] notification in
                     let event = Self.interruption(from: notification)
-                    Task { @MainActor in onInterruption(event) }
+                    Task { @MainActor in
+                        if case .began = event {
+                            // The system has deactivated us; play must activate again.
+                            self?.isActive = false
+                        }
+                        onInterruption(event)
+                    }
+                },
+            center.publisher(for: AVAudioSession.mediaServicesWereResetNotification)
+                .sink { [weak self] _ in
+                    Task { @MainActor in
+                        // The audio daemon restarted: the session is gone and its
+                        // category must be set again.
+                        self?.isActive = false
+                        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+                    }
                 },
             center.publisher(for: AVAudioSession.routeChangeNotification)
                 .sink { notification in

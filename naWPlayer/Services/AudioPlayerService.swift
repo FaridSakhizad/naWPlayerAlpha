@@ -22,7 +22,6 @@ final class AudioPlayerService: ObservableObject {
     @Published var eqGains: [Float] = EQPreset.flat.gains
     @Published var playbackError: String?
     @Published private(set) var playbackFailureReason: PlaybackFailureReason?
-    @Published private(set) var volume: Float = 1.0
 
     /// Position is published on its own object (see `PlaybackProgress`) so the
     /// 2 Hz position updates don't re-render every view that observes the player.
@@ -50,7 +49,7 @@ final class AudioPlayerService: ObservableObject {
         configureEngineObservers()
         configureRemoteCommands()
         loadEQSettings()
-        loadVolume()
+        resetEngineVolume()
         startTimer()
     }
 
@@ -72,6 +71,18 @@ final class AudioPlayerService: ObservableObject {
         startCurrentTrack()
     }
 
+    /// Starts `track`, or keeps it going if it is already the current track: a double
+    /// tap must never restart the song that is playing.
+    func playOrContinue(_ track: AudioTrack, in tracks: [AudioTrack]) {
+        if track.id == currentTrack?.id {
+            if !isPlaying {
+                resume()
+            }
+        } else {
+            play(track: track, in: tracks)
+        }
+    }
+
     func playQueue(_ tracks: [AudioTrack], startingAt index: Int = 0) {
         guard tracks.indices.contains(index) else { return }
         clearPlaybackFailure()
@@ -82,21 +93,6 @@ final class AudioPlayerService: ObservableObject {
 
     func togglePlayPause() {
         isPlaying ? pause() : resume()
-    }
-
-    func setVolume(_ newVolume: Float, persist: Bool = false) {
-        let clampedVolume = min(max(newVolume, 0), 1)
-        guard abs(volume - clampedVolume) > 0.001 else {
-            if persist {
-                settingsStore.saveVolume(clampedVolume)
-            }
-            return
-        }
-        volume = clampedVolume
-        audioEngineService.volume = clampedVolume
-        if persist {
-            settingsStore.saveVolume(clampedVolume)
-        }
     }
 
     func dismissPlaybackError() {
@@ -111,7 +107,6 @@ final class AudioPlayerService: ObservableObject {
     }
 
     func resume() {
-        activateAudioSession()
         guard currentTrack != nil else {
             if !playbackQueue.isEmpty {
                 if currentIndex == nil {
@@ -127,19 +122,23 @@ final class AudioPlayerService: ObservableObject {
             return
         }
         guard let track = currentTrack else { return }
-        // The system stops the engine on interruptions and hardware changes. Resuming
-        // the player node on a stopped engine throws an ObjC exception (crash), and the
-        // previously scheduled segment may be gone — so reschedule from the last position.
-        guard audioEngineService.isEngineRunning, playbackState == .paused else {
-            schedule(track: track, startTime: elapsed, startsPlayback: true)
-            return
-        }
-        do {
-            try audioEngineService.play()
-            transitionToPlaying()
-        } catch {
-            print("Engine restart failed: \(error)")
-            schedule(track: track, startTime: elapsed, startsPlayback: true)
+        withActiveSession { [weak self] in
+            guard let self, self.currentTrack?.id == track.id else { return }
+            // The system stops the engine on interruptions and hardware changes.
+            // Resuming the player node on a stopped engine throws an ObjC exception
+            // (crash), and the previously scheduled segment may be gone — so
+            // reschedule from the last position.
+            guard self.audioEngineService.isEngineRunning, self.playbackState == .paused else {
+                self.schedule(track: track, startTime: self.elapsed, startsPlayback: true)
+                return
+            }
+            do {
+                try self.audioEngineService.play()
+                self.transitionToPlaying()
+            } catch {
+                print("Engine restart failed: \(error)")
+                self.schedule(track: track, startTime: self.elapsed, startsPlayback: true)
+            }
         }
     }
 
@@ -258,9 +257,30 @@ final class AudioPlayerService: ObservableObject {
         playbackState = .loading
         playbackToken = UUID()
         let token = playbackToken
+        currentTrack = track
+        withActiveSession { [weak self] in
+            // Skipped if the user picked something else while the session activated.
+            guard let self, self.playbackToken == token else { return }
+            self.performSchedule(
+                track: track,
+                startTime: startTime,
+                startsPlayback: startsPlayback,
+                allowsCloudDownload: allowsCloudDownload,
+                store: store,
+                token: token
+            )
+        }
+    }
+
+    private func performSchedule(
+        track: AudioTrack,
+        startTime: TimeInterval,
+        startsPlayback: Bool,
+        allowsCloudDownload: Bool,
+        store: LibraryStore,
+        token: UUID
+    ) {
         do {
-            activateAudioSession()
-            currentTrack = track
             try trackPlaybackScheduler.schedule(track: track, startTime: startTime, store: store, startsPlayback: startsPlayback) { [weak self] in
                 Task { @MainActor in
                     self?.trackDidFinish(token: token)
@@ -389,7 +409,7 @@ final class AudioPlayerService: ObservableObject {
                 pause()
             }
         case .ended(let shouldResume):
-            activateAudioSession()
+            // resume() reactivates the session (off the main thread) when needed.
             guard wasPlayingBeforeInterruption, shouldResume else {
                 wasPlayingBeforeInterruption = false
                 updateNowPlaying()
@@ -408,12 +428,24 @@ final class AudioPlayerService: ObservableObject {
         }
     }
 
-    private func activateAudioSession() {
-        do {
-            try audioSessionService.activate()
-        } catch {
-            print("Audio session activation failed: \(error)")
-            setPlaybackFailure(.audioSessionUnavailable)
+    /// Runs `body` once the audio session is active. Usually it already is and `body`
+    /// runs immediately; otherwise the session is activated off the main thread first.
+    private func withActiveSession(_ body: @escaping () -> Void) {
+        if audioSessionService.isActive {
+            body()
+            return
+        }
+        audioSessionService.activate { [weak self] result in
+            switch result {
+            case .success:
+                body()
+            case .failure(let error):
+                print("Audio session activation failed: \(error)")
+                guard let self else { return }
+                self.isPlaying = false
+                self.setPlaybackFailure(.audioSessionUnavailable)
+                self.updateNowPlaying()
+            }
         }
     }
 
@@ -497,8 +529,11 @@ final class AudioPlayerService: ObservableObject {
         settingsStore.saveEQPreset(eqPreset, gains: eqGains)
     }
 
-    private func loadVolume() {
-        volume = settingsStore.loadVolume()
-        audioEngineService.volume = volume
+    /// There is no in-app volume: the phone's own volume (buttons, Control Center)
+    /// is the only one, so the engine always plays at full level. Also clears a
+    /// level saved by builds that had a volume slider.
+    private func resetEngineVolume() {
+        audioEngineService.volume = 1
+        settingsStore.removeLegacyVolume()
     }
 }

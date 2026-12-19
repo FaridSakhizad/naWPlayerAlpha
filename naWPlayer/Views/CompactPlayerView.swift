@@ -37,8 +37,6 @@ struct CompactPlayerView: View {
                 hasActivePlaylist: hasActivePlaylist
             )
 
-            VolumeSliderView()
-
             CompactTrackTitleView(track: player.currentTrack) {
                 onFocusCurrentTrack()
             }

@@ -5,9 +5,11 @@ final class SettingsViewModel: ObservableObject {
     let store: LibraryStore
     let player: AudioPlayerService
     let themeManager: ThemeManager
-    @Published var defaultImportMode: DocumentImportService.ImportMode {
+    /// Off (default): tracks are linked and play from where they are.
+    /// On: new tracks are copied into the app.
+    @Published var copyMusicIntoApp: Bool {
         didSet {
-            settingsStore.saveDefaultImportMode(defaultImportMode)
+            settingsStore.saveDefaultImportMode(copyMusicIntoApp ? .copyIntoApp : .linkInPlace)
         }
     }
 
@@ -19,7 +21,7 @@ final class SettingsViewModel: ObservableObject {
         self.player = player
         self.themeManager = themeManager
         self.settingsStore = settingsStore
-        self.defaultImportMode = settingsStore.loadDefaultImportMode()
+        self.copyMusicIntoApp = settingsStore.loadDefaultImportMode() == .copyIntoApp
     }
 
     func clearLibrary() {

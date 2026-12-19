@@ -96,13 +96,13 @@ struct LibraryView: View {
                             PlayerEmptyStateView(
                                 title: "No Music",
                                 systemImage: "music.note",
-                                message: "Add a folder with music, or pick individual files."
+                                message: "Select a folder with tracks, or select individual tracks."
                             )
                             Button {
                                 importMode = PlayerSettingsStore().loadDefaultImportMode()
                                 isFolderImportPresented = true
                             } label: {
-                                Label("Add a Folder", systemImage: "folder.badge.plus")
+                                Label("Select Folder With Tracks", systemImage: "folder.badge.plus")
                                     .font(.headline)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 6)
@@ -113,7 +113,7 @@ struct LibraryView: View {
                                 importMode = PlayerSettingsStore().loadDefaultImportMode()
                                 isImportingPresented = true
                             } label: {
-                                Label("Add Files", systemImage: "doc.badge.plus")
+                                Label("Select Tracks", systemImage: "doc.badge.plus")
                                     .font(.headline)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 6)
@@ -147,7 +147,7 @@ struct LibraryView: View {
                             .id(track.id)
                             .simultaneousGesture(TapGesture(count: 2).onEnded {
                                 selectedTrackID = track.id
-                                player.play(track: track, in: displayedTracks)
+                                player.playOrContinue(track, in: displayedTracks)
                             })
                             .onTapGesture {
                                 selectedTrackID = track.id

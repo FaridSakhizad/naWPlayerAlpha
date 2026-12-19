@@ -203,15 +203,15 @@ struct ContentView: View {
                 }
             }
             .confirmationDialog("Add Music", isPresented: $showingAddMusicOptions, titleVisibility: .visible) {
-                Button("Choose a Folder…") {
+                Button("Select Folder With Tracks") {
                     showingFolderImport = true
                 }
-                Button("Choose Files…") {
+                Button("Select Tracks") {
                     showingLibraryImport = true
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("A folder adds the audio files directly inside it. Subfolders are not included.")
+                Text("Selecting a folder adds the tracks directly inside it. Subfolders are not included.")
             }
             .sheet(isPresented: $showingAppMenu) {
                 AppMenuView(selectedSection: selectedSection) { section in

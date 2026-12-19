@@ -24,6 +24,9 @@ final class ImportManager: ObservableObject {
         var stoppedForStorage = false
         var startedAt = Date()
         var finishedAt: Date?
+        /// Time between the picker returning and the import starting: listing a folder
+        /// and the free-space check.
+        var preparationDuration: TimeInterval?
 
         /// How long the import took, once finished.
         var duration: TimeInterval? {
@@ -50,6 +53,10 @@ final class ImportManager: ObservableObject {
     @Published private(set) var spaceShortage: SpaceShortage?
     /// A one-off message, e.g. "no audio files in this folder".
     @Published private(set) var notice: String?
+    /// Shown from the moment the picker returns until the import starts (folder
+    /// listing and free-space check), so there is never a silent gap.
+    @Published private(set) var preparingMessage: String?
+    private var activePreparations = 0
 
     var isRunning: Bool { task != nil }
 
@@ -97,8 +104,11 @@ final class ImportManager: ObservableObject {
     func start(urls: [URL], mode: ImportMode, store: LibraryStore, addingToPlaylist playlistID: UUID?) {
         let items = urls.map { Item(url: $0, mode: mode, playlistID: playlistID) }
         guard !items.isEmpty else { return }
+        let startedAt = Date()
+        beginPreparing("Preparing \(items.count) tracks…")
         Task { [weak self] in
-            await self?.prepare(items, store: store)
+            await self?.prepare(items, store: store, startedAt: startedAt)
+            self?.endPreparing()
         }
     }
 
@@ -106,12 +116,15 @@ final class ImportManager: ObservableObject {
     /// entered). In link mode the folder is linked once and its files are stored
     /// relative to it.
     func start(folder: URL, mode: ImportMode, store: LibraryStore, addingToPlaylist playlistID: UUID?) {
+        let startedAt = Date()
+        beginPreparing("Reading “\(folder.lastPathComponent)”…")
         Task { [weak self] in
             let didAccess = folder.startAccessingSecurityScopedResource()
             defer {
                 if didAccess {
                     folder.stopAccessingSecurityScopedResource()
                 }
+                self?.endPreparing()
             }
 
             let files: [URL]
@@ -129,6 +142,8 @@ final class ImportManager: ObservableObject {
                 self.notice = "There are no audio files directly in “\(folder.lastPathComponent)”. Files in its subfolders aren't imported — pick a subfolder to import it."
                 return
             }
+
+            self.preparingMessage = "Preparing \(files.count) tracks from “\(folder.lastPathComponent)”…"
 
             var folderID: UUID?
             if mode == .linkInPlace {
@@ -151,7 +166,19 @@ final class ImportManager: ObservableObject {
                     }
                 )
             }
-            await self.prepare(items, store: store)
+            await self.prepare(items, store: store, startedAt: startedAt)
+        }
+    }
+
+    private func beginPreparing(_ message: String) {
+        activePreparations += 1
+        preparingMessage = message
+    }
+
+    private func endPreparing() {
+        activePreparations = max(0, activePreparations - 1)
+        if activePreparations == 0 {
+            preparingMessage = nil
         }
     }
 
@@ -160,7 +187,7 @@ final class ImportManager: ObservableObject {
     }
 
     /// Checks free space, then either starts the import or asks about a shortage.
-    private func prepare(_ allItems: [Item], store: LibraryStore) async {
+    private func prepare(_ allItems: [Item], store: LibraryStore, startedAt: Date? = nil) async {
         // Files of a linked folder that are already in the library are known by
         // location, without touching the file (its size may not be known yet).
         let linkedLocations = Set(store.tracks.compactMap { track -> String? in
@@ -193,7 +220,12 @@ final class ImportManager: ObservableObject {
             )
             return
         }
-        enqueue(items, store: store, alreadyInLibrary: alreadyInLibrary)
+        enqueue(
+            items,
+            store: store,
+            alreadyInLibrary: alreadyInLibrary,
+            preparationDuration: startedAt.map { Date().timeIntervalSince($0) }
+        )
     }
 
     /// The user chose to import as much as fits after a `spaceShortage` warning.
@@ -239,7 +271,12 @@ final class ImportManager: ObservableObject {
 
     // MARK: - Job
 
-    private func enqueue(_ items: [Item], store: LibraryStore, alreadyInLibrary: Int = 0) {
+    private func enqueue(
+        _ items: [Item],
+        store: LibraryStore,
+        alreadyInLibrary: Int = 0,
+        preparationDuration: TimeInterval? = nil
+    ) {
         guard !items.isEmpty || alreadyInLibrary > 0 else { return }
         self.store = store
 
@@ -259,7 +296,8 @@ final class ImportManager: ObservableObject {
                 processed: alreadyInLibrary,
                 duplicates: alreadyInLibrary,
                 isFinished: true,
-                finishedAt: Date()
+                finishedAt: Date(),
+                preparationDuration: preparationDuration
             )
             return
         }
@@ -285,7 +323,8 @@ final class ImportManager: ObservableObject {
         progress = Progress(
             total: items.count + alreadyInLibrary,
             processed: alreadyInLibrary,
-            duplicates: alreadyInLibrary
+            duplicates: alreadyInLibrary,
+            preparationDuration: preparationDuration
         )
         beginBackgroundTask()
 

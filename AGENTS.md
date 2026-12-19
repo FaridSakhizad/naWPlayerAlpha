@@ -55,6 +55,9 @@ imports from Files; no streaming, no accounts, no network. iPhone only.
   crashes the app. Use `AudioEngineService.play()`, which restarts the engine.
   The system stops the engine on interruptions and hardware changes; playback resumes
   by **rescheduling from the last position**, not by calling play on the old segment.
+- **Audio session:** never `setActive` on the main thread and never at launch
+  (activating stops other apps' audio). Go through `AudioPlayerService.withActiveSession`,
+  which activates once, off the main thread, right before playback starts.
 - `playbackToken` guards completion callbacks: `playerNode.stop()` fires the old
   segment's completion. Any new scheduling path must refresh the token.
 - Playback position comes from the engine's render clock
@@ -62,6 +65,13 @@ imports from Files; no streaming, no accounts, no network. iPhone only.
 - Position lives in `PlaybackProgress`, a separate `ObservableObject`. Never make it
   `@Published` on `AudioPlayerService` — that re-renders the whole UI twice a second.
 - Now Playing info is updated on state changes and seeks only, never from the timer.
+- **No in-app volume.** The phone's volume (buttons, Control Center) is the only one;
+  the engine always plays at 1.0. Don't add a volume slider back: a second volume on
+  top of the system's confused users. In-app gain, if needed, belongs in the EQ as a
+  preamp.
+- Hot UI state (position, levels) must not be `@Published` on `AudioPlayerService`:
+  every subscriber, including the whole library list, re-renders on each change.
+  Sliders keep a local draft while dragging and commit on release.
 - Compare tracks by `id`, not `==` (`==` compares every field, including metadata
   and bookmark data, so it breaks after an edit).
 - Moving within the queue uses `PlaybackQueue.moveTo(index:)`; `setTracks` replaces
@@ -99,6 +109,13 @@ Bulk import must survive 500+ files, some of them still in iCloud.
 - Duplicates are skipped by `AudioTrack.sourceFingerprint` ("name|size"), which also makes
   re-running an interrupted import safe.
 - Artwork is stored downscaled (600 px JPEG), never as the original embedded image.
+
+## UI terminology
+
+Use exactly these user-facing names: **Select Tracks** (pick individual files),
+**Select Folder With Tracks** (pick a folder), and the setting **Copy Music Into App**
+(a toggle, off by default = tracks are linked). Don't reintroduce "import mode", "link",
+"Add Files" or "Add Folder" wording in the UI.
 
 ## Performance
 

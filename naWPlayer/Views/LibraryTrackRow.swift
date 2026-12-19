@@ -80,6 +80,8 @@ struct LibraryTrackRow: View {
             }
         }
         .frame(minHeight: rowMinHeight)
+        // The whole row reacts to taps, not only its text and icons.
+        .contentShape(Rectangle())
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if !isEditing {
                 Button(action: onPlay) {

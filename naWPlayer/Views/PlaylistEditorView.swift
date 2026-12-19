@@ -171,7 +171,7 @@ private struct PlaylistDetailView: View {
                         .id(track.id)
                         .simultaneousGesture(TapGesture(count: 2).onEnded {
                             selectedTrackID = track.id
-                            player.play(track: track, in: tracks)
+                            player.playOrContinue(track, in: tracks)
                         })
                         .onTapGesture {
                             selectedTrackID = track.id
