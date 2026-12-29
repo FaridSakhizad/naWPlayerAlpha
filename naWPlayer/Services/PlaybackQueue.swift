@@ -6,10 +6,25 @@ struct PlaybackQueue {
     /// Play order used while shuffle is on. Indices into `tracks`; the current
     /// track's position in this array is the shuffle "cursor".
     private var shuffledOrder: [Int] = []
+    /// "Play Next" tracks, first in, first out (like Winamp's queue). They play before
+    /// the list continues. While one plays, `currentIndex` stays on the list track that
+    /// was playing before, so the list resumes right after it.
+    private(set) var upNext: [AudioTrack] = []
+    /// The Up Next track playing now. While set, it is `currentTrack`.
+    private(set) var upNextCurrent: AudioTrack?
 
     var currentTrack: AudioTrack? {
+        upNextCurrent ?? contextTrack
+    }
+
+    /// The list track at the cursor, ignoring Up Next.
+    private var contextTrack: AudioTrack? {
         guard let currentIndex, tracks.indices.contains(currentIndex) else { return nil }
         return tracks[currentIndex]
+    }
+
+    var isPlayingUpNext: Bool {
+        upNextCurrent != nil
     }
 
     var isEmpty: Bool {
@@ -17,7 +32,9 @@ struct PlaybackQueue {
     }
 
     /// Replaces the queue. Resets the shuffle order.
+    /// Keeps Up Next: picking another song doesn't throw away what the user queued.
     mutating func setTracks(_ newTracks: [AudioTrack], startingAt index: Int?) {
+        upNextCurrent = nil
         tracks = newTracks
         currentIndex = index.flatMap { newTracks.indices.contains($0) ? $0 : nil }
         shuffledOrder = []
@@ -26,7 +43,43 @@ struct PlaybackQueue {
     /// Moves the cursor within the existing queue. Keeps the shuffle order intact.
     mutating func moveTo(index: Int) {
         guard tracks.indices.contains(index) else { return }
+        upNextCurrent = nil
         currentIndex = index
+    }
+
+    // MARK: - Up Next
+
+    mutating func addToUpNext(_ track: AudioTrack) {
+        upNext.append(track)
+    }
+
+    mutating func removeFromUpNext(trackID: AudioTrack.ID) {
+        upNext.removeAll { $0.id == trackID }
+    }
+
+    mutating func clearUpNext() {
+        upNext.removeAll()
+    }
+
+    /// Moves to whatever plays next: the first Up Next track, otherwise the next list
+    /// track. Returns false at the end of the list (nothing changes then).
+    mutating func advance(shuffleEnabled: Bool, repeatMode: RepeatMode) -> Bool {
+        if !upNext.isEmpty {
+            upNextCurrent = upNext.removeFirst()
+            return true
+        }
+        guard let next = nextIndex(shuffleEnabled: shuffleEnabled, repeatMode: repeatMode) else {
+            return false
+        }
+        upNextCurrent = nil
+        currentIndex = next
+        return true
+    }
+
+    /// Stops treating the current Up Next track as current, so `currentTrack` is the
+    /// list track again (used by Previous and when an Up Next file can't be played).
+    mutating func leaveUpNext() {
+        upNextCurrent = nil
     }
 
     mutating func setCurrentTrack(_ track: AudioTrack) {
@@ -66,15 +119,17 @@ struct PlaybackQueue {
     }
 
     mutating func moveItems(from source: IndexSet, to destination: Int, keeping currentTrack: AudioTrack?) {
+        let anchor = contextTrack ?? currentTrack
         tracks.move(fromOffsets: source, toOffset: destination)
-        if let currentTrack {
-            currentIndex = tracks.firstIndex(where: { $0.id == currentTrack.id })
+        if let anchor {
+            currentIndex = tracks.firstIndex(where: { $0.id == anchor.id })
         }
         shuffledOrder = []
     }
 
+    /// Returns true if the track that is playing was removed.
     mutating func removeItems(at offsets: IndexSet) -> Bool {
-        let activeTrack = currentTrack
+        let activeTrack = contextTrack
         let removedCurrent = offsets.contains { index in
             guard tracks.indices.contains(index), let currentIndex else { return false }
             return index == currentIndex
@@ -86,12 +141,24 @@ struct PlaybackQueue {
             currentIndex = tracks.firstIndex(where: { $0.id == activeTrack.id })
         }
         shuffledOrder = []
-        return removedCurrent
+        // An Up Next track is playing: removing list items never removes it.
+        return removedCurrent && upNextCurrent == nil
     }
 
+    /// Removes the tracks from the list and from Up Next. Returns true if the track
+    /// that is playing was removed.
     mutating func removeTracks(withIDs ids: Set<AudioTrack.ID>) -> Bool {
         guard !ids.isEmpty else { return false }
-        let activeTrack = currentTrack
+        upNext.removeAll { ids.contains($0.id) }
+        if let upNextCurrent, ids.contains(upNextCurrent.id) {
+            self.upNextCurrent = nil
+            let anchor = contextTrack
+            tracks.removeAll { ids.contains($0.id) }
+            currentIndex = anchor.flatMap { anchor in tracks.firstIndex(where: { $0.id == anchor.id }) }
+            shuffledOrder = []
+            return true
+        }
+        let activeTrack = contextTrack
         let removedCurrent = activeTrack.map { ids.contains($0.id) } ?? false
         tracks.removeAll { ids.contains($0.id) }
         if removedCurrent {
@@ -104,13 +171,15 @@ struct PlaybackQueue {
             currentIndex = min(currentIndex ?? 0, tracks.count - 1)
         }
         shuffledOrder = []
-        return removedCurrent
+        return removedCurrent && upNextCurrent == nil
     }
 
     mutating func clear() {
         tracks.removeAll()
         currentIndex = nil
         shuffledOrder = []
+        upNext.removeAll()
+        upNextCurrent = nil
     }
 
     // MARK: - Shuffle

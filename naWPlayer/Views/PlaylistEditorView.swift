@@ -170,6 +170,7 @@ private struct PlaylistDetailView: View {
                                 isPlaying: player.isPlaying,
                                 isSelected: selectedTrackID == track.id,
                                 showsPlayButton: showsPlayButton,
+                                upNextPosition: player.upNextPosition(of: track.id),
                                 onDetails: {
                                     selectedTrackID = track.id
                                     detailTrack = track
@@ -184,6 +185,9 @@ private struct PlaylistDetailView: View {
                                 },
                                 onDelete: {
                                     removeTrack(track)
+                                },
+                                onTogglePlayNext: {
+                                    player.togglePlayNext(track)
                                 }
                             )
                             .id(track.id)

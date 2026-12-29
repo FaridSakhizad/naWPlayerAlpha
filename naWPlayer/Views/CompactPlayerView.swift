@@ -44,6 +44,7 @@ struct CompactPlayerView: View {
                     onFocusCurrentTrack()
                 }
                 TrackFormatLine(format: player.currentFormat)
+                PlaybackPlanLine()
             }
 
             CompactSeekBarView()
@@ -56,6 +57,50 @@ struct CompactPlayerView: View {
 
 /// "FLAC · 44.1 kHz · 16-bit · stereo · 912 kbps" under the title, as Winamp showed it.
 /// Keeps its height when empty so the player doesn't jump between tracks.
+/// Shows what will happen after this song when it isn't simply "the next one in the
+/// list": Stop after current, or songs waiting in Up Next. Taps undo/clear them.
+private struct PlaybackPlanLine: View {
+    @EnvironmentObject private var player: AudioPlayerService
+    @Environment(\.playerTheme) private var theme
+
+    var body: some View {
+        if player.stopsAfterCurrent || !player.upNext.isEmpty {
+            HStack(spacing: 14) {
+                if player.stopsAfterCurrent {
+                    Button {
+                        player.stopsAfterCurrent = false
+                    } label: {
+                        Label("Stops after this song", systemImage: "stop.circle")
+                    }
+                    .accessibilityHint("Tap to keep playing")
+                }
+                if let next = player.upNext.first {
+                    Menu {
+                        ForEach(Array(player.upNext.enumerated()), id: \.offset) { offset, track in
+                            Text("\(offset + 1). \(track.title)")
+                        }
+                        Divider()
+                        Button(role: .destructive) {
+                            player.clearUpNext()
+                        } label: {
+                            Label("Clear Up Next", systemImage: "xmark.circle")
+                        }
+                    } label: {
+                        Label(
+                            player.upNext.count == 1 ? "Next: \(next.title)" : "Next: \(next.title) +\(player.upNext.count - 1)",
+                            systemImage: "text.line.first.and.arrowtriangle.forward"
+                        )
+                    }
+                }
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(theme.palette.accent)
+            .lineLimit(1)
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 private struct TrackFormatLine: View {
     let format: AudioFormatInfo?
     @Environment(\.playerTheme) private var theme

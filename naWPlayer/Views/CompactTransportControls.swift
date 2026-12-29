@@ -73,7 +73,23 @@ struct CompactTransportControls: View {
             .frame(width: transportControlSize.width, height: transportControlSize.height)
         }
         .buttonStyle(.borderedProminent)
+        // Long press: Winamp's "Stop after current".
+        .contextMenu {
+            Button {
+                player.stopsAfterCurrent.toggle()
+            } label: {
+                if player.stopsAfterCurrent {
+                    Label("Keep Playing After This Song", systemImage: "play")
+                } else {
+                    Label("Stop After This Song", systemImage: "stop")
+                }
+            }
+            .disabled(player.currentTrack == nil)
+        }
         .accessibilityLabel(player.playbackState == .loading ? "Loading" : (player.isPlaying ? "Pause" : "Play"))
+        .accessibilityAction(named: player.stopsAfterCurrent ? "Keep Playing After This Song" : "Stop After This Song") {
+            player.stopsAfterCurrent.toggle()
+        }
     }
 
     private var nextButton: some View {

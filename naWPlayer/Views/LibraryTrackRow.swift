@@ -8,10 +8,14 @@ struct LibraryTrackRow: View {
     var isEditing = false
     var isMarkedForDeletion = false
     var showsPlayButton = true
+    /// 1-based place in Up Next, shown as a badge.
+    var upNextPosition: Int? = nil
     let onDetails: () -> Void
     let onPlay: () -> Void
     let onDelete: () -> Void
     var onToggleMarkedForDeletion: (() -> Void)?
+    /// Adds to / removes from Up Next. Nil hides the actions (e.g. while editing).
+    var onTogglePlayNext: (() -> Void)?
     @Environment(\.playerTheme) private var theme
     private let rowMinHeight: CGFloat = 50
     private let playButtonSize = CGSize(width: 34, height: 44)
@@ -44,6 +48,16 @@ struct LibraryTrackRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(1)
+
+            if let upNextPosition {
+                Text("\(upNextPosition)")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(isCurrent ? theme.palette.accent : Color.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(isCurrent ? Color.white : theme.palette.accent))
+                    .accessibilityLabel("Up Next, \(upNextPosition)")
+            }
 
             Group {
                 if track.isMetadataPending {
@@ -92,6 +106,35 @@ struct LibraryTrackRow: View {
                     )
                 }
                 .tint(theme.palette.accent)
+
+                if let onTogglePlayNext {
+                    Button(action: onTogglePlayNext) {
+                        Label(
+                            upNextPosition == nil ? "Play Next" : "Unqueue",
+                            systemImage: upNextPosition == nil ? "text.line.first.and.arrowtriangle.forward" : "minus.circle"
+                        )
+                    }
+                    .tint(.orange)
+                }
+            }
+        }
+        .contextMenu {
+            if !isEditing {
+                Button(action: onPlay) {
+                    Label(isCurrent && isPlaying ? "Pause" : "Play", systemImage: isCurrent && isPlaying ? "pause" : "play")
+                }
+                if let onTogglePlayNext {
+                    Button(action: onTogglePlayNext) {
+                        if upNextPosition == nil {
+                            Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                        } else {
+                            Label("Remove from Up Next", systemImage: "minus.circle")
+                        }
+                    }
+                }
+                Button(action: onDetails) {
+                    Label("Details", systemImage: "info.circle")
+                }
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {

@@ -8,6 +8,11 @@ final class AudioPlayerService: ObservableObject {
     @Published private(set) var playbackState: PlaybackState = .idle
     @Published var queue: [AudioTrack] = []
     @Published var currentIndex: Int?
+    /// "Play Next" tracks, in the order they will play.
+    @Published private(set) var upNext: [AudioTrack] = []
+    /// When the current song ends, stop instead of going on (Winamp's "Stop after
+    /// current"). Clears itself once it has fired.
+    @Published var stopsAfterCurrent = false
     @Published var repeatMode: RepeatMode = .off
     @Published var shuffleEnabled = false {
         didSet {
@@ -102,6 +107,38 @@ final class AudioPlayerService: ObservableObject {
         startCurrentTrack()
     }
 
+    // MARK: - Up Next
+
+    /// Queues `track` to play after the current song (after earlier Play Next picks).
+    func playNext(_ track: AudioTrack) {
+        playbackQueue.addToUpNext(track)
+        syncPublishedQueueState()
+    }
+
+    func removeFromUpNext(_ track: AudioTrack) {
+        playbackQueue.removeFromUpNext(trackID: track.id)
+        syncPublishedQueueState()
+    }
+
+    /// Play Next if not queued yet, otherwise take it out of Up Next.
+    func togglePlayNext(_ track: AudioTrack) {
+        if upNextPosition(of: track.id) == nil {
+            playNext(track)
+        } else {
+            removeFromUpNext(track)
+        }
+    }
+
+    /// 1-based place of the track in Up Next.
+    func upNextPosition(of trackID: AudioTrack.ID) -> Int? {
+        upNext.firstIndex(where: { $0.id == trackID }).map { $0 + 1 }
+    }
+
+    func clearUpNext() {
+        playbackQueue.clearUpNext()
+        syncPublishedQueueState()
+    }
+
     func togglePlayPause() {
         isPlaying ? pause() : resume()
     }
@@ -119,7 +156,12 @@ final class AudioPlayerService: ObservableObject {
 
     func resume() {
         guard currentTrack != nil else {
-            if !playbackQueue.isEmpty {
+            if playbackQueue.isEmpty, !playbackQueue.upNext.isEmpty {
+                // Nothing played yet, but songs were queued with Play Next.
+                if playbackQueue.advance(shuffleEnabled: shuffleEnabled, repeatMode: repeatMode) {
+                    startCurrentTrack()
+                }
+            } else if !playbackQueue.isEmpty {
                 if currentIndex == nil {
                     playbackQueue.setTracks(playbackQueue.tracks, startingAt: 0)
                     syncPublishedQueueState()
@@ -175,11 +217,10 @@ final class AudioPlayerService: ObservableObject {
     }
 
     func next() {
-        guard let nextIndex = playbackQueue.nextIndex(shuffleEnabled: shuffleEnabled, repeatMode: repeatMode) else {
+        guard playbackQueue.advance(shuffleEnabled: shuffleEnabled, repeatMode: repeatMode) else {
             stop()
             return
         }
-        playbackQueue.moveTo(index: nextIndex)
         syncPublishedQueueState()
         startCurrentTrack()
     }
@@ -189,6 +230,17 @@ final class AudioPlayerService: ObservableObject {
         refreshElapsedFromEngine()
         if elapsed > 3 {
             seek(to: 0)
+            return
+        }
+        if playbackQueue.isPlayingUpNext {
+            // Back from a Play Next song to the list song that was playing before it.
+            playbackQueue.leaveUpNext()
+            if playbackQueue.currentTrack != nil {
+                syncPublishedQueueState()
+                startCurrentTrack()
+            } else {
+                seek(to: 0)
+            }
             return
         }
         guard
@@ -376,6 +428,13 @@ final class AudioPlayerService: ObservableObject {
     }
 
     private func skipUnavailableCurrentTrack() {
+        if playbackQueue.isPlayingUpNext {
+            // A Play Next file that can't be played: drop it and go on.
+            playbackQueue.leaveUpNext()
+            clearPlaybackFailure()
+            next()
+            return
+        }
         if let currentIndex = playbackQueue.currentIndex {
             _ = playbackQueue.removeItems(at: IndexSet(integer: currentIndex))
             syncPublishedQueueState()
@@ -396,11 +455,29 @@ final class AudioPlayerService: ObservableObject {
 
     private func trackDidFinish(token: UUID) {
         guard isPlaying, token == playbackToken else { return }
+        if stopsAfterCurrent {
+            stopsAfterCurrent = false
+            stopBeforeNextTrack()
+            return
+        }
         if repeatMode == .one, let track = currentTrack {
             schedule(track: track, startTime: 0, startsPlayback: true)
         } else {
             next()
         }
+    }
+
+    /// Stop after current: move on to the next song but don't start it, so Play
+    /// continues the list from there. At the end of the list, just stop.
+    private func stopBeforeNextTrack() {
+        let advanced = repeatMode != .one
+            && playbackQueue.advance(shuffleEnabled: shuffleEnabled, repeatMode: repeatMode)
+        stop()
+        guard advanced, let track = playbackQueue.currentTrack else { return }
+        syncPublishedQueueState()
+        currentTrack = track
+        currentFormat = nil
+        updateNowPlaying()
     }
 
     private func configureEngineObservers() {
@@ -543,6 +620,9 @@ final class AudioPlayerService: ObservableObject {
     private func syncPublishedQueueState() {
         queue = playbackQueue.tracks
         currentIndex = playbackQueue.currentIndex
+        if upNext.map(\.id) != playbackQueue.upNext.map(\.id) {
+            upNext = playbackQueue.upNext
+        }
     }
 
     private func configureRemoteCommands() {

@@ -160,6 +160,7 @@ struct LibraryView: View {
                                 isPlaying: player.isPlaying,
                                 isSelected: selectedTrackID == track.id,
                                 showsPlayButton: showsPlayButton,
+                                upNextPosition: player.upNextPosition(of: track.id),
                                 onDetails: {
                                     selectedTrackID = track.id
                                     detailTrack = track
@@ -174,6 +175,9 @@ struct LibraryView: View {
                                 },
                                 onDelete: {
                                     deleteTrack(track)
+                                },
+                                onTogglePlayNext: {
+                                    player.togglePlayNext(track)
                                 }
                             )
                             .id(track.id)

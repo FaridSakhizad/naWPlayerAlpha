@@ -123,6 +123,18 @@ Bulk import must survive 500+ files, some of them still in iCloud.
   re-running an interrupted import safe.
 - Artwork is stored downscaled (600 px JPEG), never as the original embedded image.
 
+## Up Next and Stop after current
+
+- **Play Next** (row swipe / long-press menu) appends to `PlaybackQueue.upNext`, first
+  in, first out like Winamp's queue. Up Next songs play before the list continues; while
+  one plays, `currentIndex` stays on the list song that played before it, so the list
+  resumes right after that song. Always move with `advance(...)`, never with
+  `nextIndex` + `moveTo` directly, or Up Next is skipped. Picking another song keeps
+  Up Next; deleting a track removes it from Up Next too.
+- **Stop After This Song** (long press on Play/Pause) is `stopsAfterCurrent`: when the
+  song ends the player moves to the next song without starting it, and the flag clears.
+- The line under the format info shows both states; tapping it undoes them.
+
 ## UI terminology
 
 Use exactly these user-facing names: **Select Tracks** (pick individual files),
