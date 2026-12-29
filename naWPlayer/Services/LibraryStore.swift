@@ -292,7 +292,7 @@ final class LibraryStore: ObservableObject {
         repairTagEncodings()
     }
 
-    /// Tracks imported before `TagTextRepair` existed may hold Windows-1251 mojibake.
+    /// Tracks imported before `TagTextRepair` existed may hold mojibake or stray spaces.
     /// Idempotent (repaired text no longer looks like mojibake), and only saves when
     /// something changed, so it's cheap to run on every launch.
     private func repairTagEncodings() {
@@ -300,10 +300,15 @@ final class LibraryStore: ObservableObject {
         for index in tracks.indices {
             let track = tracks[index]
             let repaired = TagTextRepair.repair(title: track.title, artist: track.artist, album: track.album)
-            if repaired.title != track.title || repaired.artist != track.artist || repaired.album != track.album {
-                tracks[index].title = repaired.title
-                tracks[index].artist = repaired.artist
-                tracks[index].album = repaired.album
+            // A field that was only spaces keeps its old value: there's no file name here
+            // to fall back to, and an empty title would be worse.
+            let title = repaired.title.isEmpty ? track.title : repaired.title
+            let artist = repaired.artist.isEmpty ? track.artist : repaired.artist
+            let album = repaired.album.isEmpty ? track.album : repaired.album
+            if title != track.title || artist != track.artist || album != track.album {
+                tracks[index].title = title
+                tracks[index].artist = artist
+                tracks[index].album = album
                 changed = true
             }
         }

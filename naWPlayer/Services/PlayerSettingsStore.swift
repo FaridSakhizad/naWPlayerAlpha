@@ -6,6 +6,14 @@ struct EQSettings {
     var gains: [Float]
 }
 
+/// UserDefaults keys read directly by views through `@AppStorage`.
+enum TrackListSettingKey {
+    /// Bool, default true: the play/pause button at the end of each track row.
+    static let showsPlayButton = "trackListShowsPlayButton"
+    /// Bool, default false: one tap plays a track instead of two.
+    static let playsOnSingleTap = "trackListPlaysOnSingleTap"
+}
+
 struct PlayerSettingsStore {
     private enum Key {
         static let equalizerEnabled = "equalizerEnabled"

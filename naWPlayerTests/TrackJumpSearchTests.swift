@@ -33,8 +33,14 @@ final class TrackJumpSearchTests: XCTestCase {
         XCTAssertEqual(titles(tracks, "cafe"), ["Café del Mar"])
     }
 
-    func testSearchesTitleOnly() {
-        let tracks = [track("Song", artist: "Nirvana")]
-        XCTAssertEqual(titles(tracks, "nirvana"), [])
+    func testSearchesArtistToo() {
+        let tracks = [track("Enjoy the Silence", artist: "Depeche Mode"), track("Lithium", artist: "Nirvana")]
+        XCTAssertEqual(titles(tracks, "nirvana"), ["Lithium"])
+        XCTAssertEqual(titles(tracks, "depeche silence"), ["Enjoy the Silence"])
+    }
+
+    func testDoesNotSearchAlbum() {
+        let tracks = [AudioTrack(title: "Song", artist: "Band", album: "Nevermind", storageLocation: .sandbox(fileName: "s.mp3"))]
+        XCTAssertEqual(titles(tracks, "nevermind"), [])
     }
 }

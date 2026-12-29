@@ -5,13 +5,20 @@ struct PlaylistEditorView: View {
     @EnvironmentObject private var store: LibraryStore
     @Binding var activePlaylistID: Playlist.ID?
     @Binding var playlistEditMode: EditMode
+    @Binding var isJumpToPresented: Bool
     @State private var isCreatePresented = false
     @State private var newPlaylistName = ""
 
-    init(store: LibraryStore, activePlaylistID: Binding<Playlist.ID?>, playlistEditMode: Binding<EditMode>) {
+    init(
+        store: LibraryStore,
+        activePlaylistID: Binding<Playlist.ID?>,
+        playlistEditMode: Binding<EditMode>,
+        isJumpToPresented: Binding<Bool>
+    ) {
         _viewModel = StateObject(wrappedValue: PlaylistViewModel(store: store))
         _activePlaylistID = activePlaylistID
         _playlistEditMode = playlistEditMode
+        _isJumpToPresented = isJumpToPresented
     }
 
     var body: some View {
@@ -30,7 +37,8 @@ struct PlaylistEditorView: View {
                                 playlist: playlist,
                                 viewModel: viewModel,
                                 activePlaylistID: $activePlaylistID,
-                                playlistEditMode: $playlistEditMode
+                                playlistEditMode: $playlistEditMode,
+                                isJumpToPresented: $isJumpToPresented
                             )
                         } label: {
                             PlaylistSummaryRow(
@@ -120,9 +128,13 @@ private struct PlaylistDetailView: View {
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var player: AudioPlayerService
     @Environment(\.playerTheme) private var theme
+    @AppStorage(TrackListSettingKey.showsPlayButton) private var showsPlayButton = true
+    @AppStorage(TrackListSettingKey.playsOnSingleTap) private var playsOnSingleTap = false
     @Binding var activePlaylistID: Playlist.ID?
     @Binding var playlistEditMode: EditMode
+    @Binding var isJumpToPresented: Bool
     @State private var selectedTrackID: AudioTrack.ID?
+    @State private var scrollTargetID: AudioTrack.ID?
     @State private var detailTrack: AudioTrack?
     @State private var renameText = ""
     @State private var isRenamePresented = false
@@ -141,50 +153,75 @@ private struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                if tracks.isEmpty {
-                    PlayerEmptyStateView(
-                        title: "Empty",
-                        systemImage: "text.badge.plus",
-                        message: "Add tracks from the player controls below."
-                    )
-                } else {
-                    ForEach(tracks) { track in
-                        LibraryTrackRow(
-                            track: track,
-                            isCurrent: track.id == player.currentTrack?.id,
-                            isPlaying: player.isPlaying,
-                            isSelected: selectedTrackID == track.id,
-                            onDetails: {
-                                selectedTrackID = track.id
-                                detailTrack = track
-                            },
-                            onPlay: {
-                                selectedTrackID = track.id
-                                if track.id == player.currentTrack?.id {
-                                    player.togglePlayPause()
-                                } else {
-                                    player.play(track: track, in: tracks)
-                                }
-                            },
-                            onDelete: {
-                                removeTrack(track)
-                            }
+        ScrollViewReader { proxy in
+            List {
+                Section {
+                    if tracks.isEmpty {
+                        PlayerEmptyStateView(
+                            title: "Empty",
+                            systemImage: "text.badge.plus",
+                            message: "Add tracks from the player controls below."
                         )
-                        .id(track.id)
-                        .simultaneousGesture(TapGesture(count: 2).onEnded {
-                            selectedTrackID = track.id
-                            player.playOrContinue(track, in: tracks)
-                        })
-                        .onTapGesture {
-                            selectedTrackID = track.id
+                    } else {
+                        ForEach(tracks) { track in
+                            LibraryTrackRow(
+                                track: track,
+                                isCurrent: track.id == player.currentTrack?.id,
+                                isPlaying: player.isPlaying,
+                                isSelected: selectedTrackID == track.id,
+                                showsPlayButton: showsPlayButton,
+                                onDetails: {
+                                    selectedTrackID = track.id
+                                    detailTrack = track
+                                },
+                                onPlay: {
+                                    selectedTrackID = track.id
+                                    if track.id == player.currentTrack?.id {
+                                        player.togglePlayPause()
+                                    } else {
+                                        player.play(track: track, in: tracks)
+                                    }
+                                },
+                                onDelete: {
+                                    removeTrack(track)
+                                }
+                            )
+                            .id(track.id)
+                            .trackRowTaps(
+                                playsOnSingleTap: playsOnSingleTap,
+                                onSelect: { selectedTrackID = track.id },
+                                onPlay: { player.playOrContinue(track, in: tracks) }
+                            )
+                            .listRowBackground(rowBackground(for: track))
+                            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
                         }
-                        .listRowBackground(rowBackground(for: track))
-                        .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+                        .onMove(perform: moveTracks)
+                        .onDelete(perform: removeTracks)
                     }
-                    .onMove(perform: moveTracks)
-                    .onDelete(perform: removeTracks)
+                }
+            }
+            .onChange(of: scrollTargetID) { targetID in
+                guard let targetID else { return }
+                selectedTrackID = targetID
+                withAnimation {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                scrollTargetID = nil
+            }
+        }
+        .sheet(isPresented: $isJumpToPresented) {
+            AppNavigation {
+                JumpToTrackView(
+                    tracks: tracks,
+                    currentTrackID: player.currentTrack?.id,
+                    onJump: jump(to:)
+                )
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Done") {
+                            isJumpToPresented = false
+                        }
+                    }
                 }
             }
         }
@@ -307,6 +344,15 @@ private struct PlaylistDetailView: View {
             }
             .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// Plays the picked song within this playlist and scrolls to it.
+    private func jump(to track: AudioTrack) {
+        isJumpToPresented = false
+        player.play(track: track, in: tracks)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            scrollTargetID = track.id
         }
     }
 

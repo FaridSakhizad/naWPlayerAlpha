@@ -8,6 +8,8 @@ struct SettingsView: View {
     @State private var isConfirmingMissingRemoval = false
     @State private var isCheckingFiles = false
     @State private var resultMessage: String?
+    @AppStorage(TrackListSettingKey.showsPlayButton) private var showsPlayButton = true
+    @AppStorage(TrackListSettingKey.playsOnSingleTap) private var playsOnSingleTap = false
     // TODO: Re-enable when theme selection returns to the Settings UX.
     private let showsThemeSettings = false
 
@@ -30,6 +32,20 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.inline)
                 }
+            }
+
+            Section {
+                Toggle("Show Play Button", isOn: $showsPlayButton)
+                Picker("Play Track On", selection: $playsOnSingleTap) {
+                    Text("Double Tap").tag(false)
+                    Text("Single Tap").tag(true)
+                }
+            } header: {
+                Text("Track List")
+            } footer: {
+                Text(playsOnSingleTap
+                    ? "One tap on a song plays it."
+                    : "One tap on a song selects it, two taps play it.")
             }
 
             Section {

@@ -114,7 +114,8 @@ Bulk import must survive 500+ files, some of them still in iCloud.
 - Tag text goes through `TagTextRepair`. Two cases: UTF-8 decoded as Latin-1/CP1252
   (any language; fixed per field, only when the bytes are valid UTF-8) and Windows-1251
   decoded as Latin-1 (common in Russian MP3s; repaired per track: one clear field
-  decides for short ones). Existing libraries are repaired on load. Keep Western
+  decides for short ones). It also trims and collapses whitespace, NULs and invisible
+  marks, so " Infinity" doesn't sort first. Existing libraries are repaired on load. Keep Western
   accented names untouched — there are tests for both directions. Other legacy
   encodings (CP1250, Shift-JIS, GBK…) are planned via Foundation's detector plus a
   manual "Fix Encoding…" action, not more hand-written heuristics.
@@ -130,8 +131,11 @@ Use exactly these user-facing names: **Select Tracks** (pick individual files),
 "Add Files" or "Add Folder" wording in the UI.
 
 Track rows show title and artist only — no album (owner's request). **Jump to Song**
-(button next to Sort) is Winamp's "Jump to file": title-only search over the list as
-currently sorted; picking a match (or Return for the first one) plays it and scrolls to it.
+(in the library next to Sort, and on an open playlist) is Winamp's "Jump to file": searches what the rows show (title and
+artist) over the list as currently sorted; picking a match (or Return for the first one)
+plays it and scrolls to it. Settings → Track List: **Show Play Button** (on by default) and
+**Play Track On** Double Tap (default) / Single Tap — row views read these via
+`@AppStorage(TrackListSettingKey…)` and use `.trackRowTaps(...)`, don't hand-roll gestures.
 
 ## Performance
 

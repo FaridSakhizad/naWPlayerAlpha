@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Winamp-style "Jump to file": type part of a song title, pick a match, it plays.
-/// Searches the list as it is currently shown (same order), titles only.
+/// Searches the list as it is currently shown (same order), by what the rows show:
+/// title and artist.
 struct JumpToTrackView: View {
     let tracks: [AudioTrack]
     let currentTrackID: AudioTrack.ID?
@@ -22,7 +23,7 @@ struct JumpToTrackView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(theme.palette.mutedText)
-                    TextField("Song title", text: $query)
+                    TextField("Song or artist", text: $query)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.go)
@@ -106,14 +107,15 @@ private struct JumpToTrackRow: View {
 }
 
 /// Matching for Jump to Song. Every word of the query must appear somewhere in the
-/// title, in any order, ignoring case and diacritics ("ё" matches "е", "e" matches "é").
+/// title or artist (what a row shows), in any order, ignoring case and diacritics
+/// ("ё" matches "е", "e" matches "é"). "depeche enjoy" finds Enjoy the Silence.
 enum TrackJumpSearch {
     struct Index {
         private let entries: [(track: AudioTrack, key: String)]
 
         init(tracks: [AudioTrack]) {
             // Folded once when the sheet opens; filtering per keystroke is then cheap.
-            entries = tracks.map { ($0, TrackJumpSearch.fold($0.title)) }
+            entries = tracks.map { ($0, TrackJumpSearch.fold($0.title + "\n" + $0.artist)) }
         }
 
         func matches(_ query: String) -> [AudioTrack] {

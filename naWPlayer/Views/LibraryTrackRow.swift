@@ -7,6 +7,7 @@ struct LibraryTrackRow: View {
     let isSelected: Bool
     var isEditing = false
     var isMarkedForDeletion = false
+    var showsPlayButton = true
     let onDetails: () -> Void
     let onPlay: () -> Void
     let onDelete: () -> Void
@@ -66,7 +67,7 @@ struct LibraryTrackRow: View {
                     .accessibilityHidden(true)
             }
 
-            if !isEditing {
+            if !isEditing, showsPlayButton {
                 Button(action: onPlay) {
                     Image(systemName: isCurrent && isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: 25, weight: .semibold))
@@ -117,6 +118,37 @@ struct LibraryTrackRow: View {
 
     private var iconColor: Color {
         isCurrent ? .white : theme.palette.accent
+    }
+}
+
+extension View {
+    /// Row taps per the "Play Track On" setting. Double-tap mode: one tap selects, two
+    /// play. Single-tap mode: one tap plays (or resumes the current track).
+    func trackRowTaps(playsOnSingleTap: Bool, onSelect: @escaping () -> Void, onPlay: @escaping () -> Void) -> some View {
+        modifier(TrackRowTaps(playsOnSingleTap: playsOnSingleTap, onSelect: onSelect, onPlay: onPlay))
+    }
+}
+
+private struct TrackRowTaps: ViewModifier {
+    let playsOnSingleTap: Bool
+    let onSelect: () -> Void
+    let onPlay: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if playsOnSingleTap {
+            content.onTapGesture {
+                onSelect()
+                onPlay()
+            }
+        } else {
+            content
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    onSelect()
+                    onPlay()
+                })
+                .onTapGesture(perform: onSelect)
+        }
     }
 }
 

@@ -80,6 +80,12 @@ struct CompactPlayerToolbar: View {
                             .frame(width: 38, height: 30)
                     }
                     .accessibilityLabel("Add Track to Playlist")
+
+                    Button(action: onJumpToTrack) {
+                        Image(systemName: "magnifyingglass.circle")
+                            .frame(width: 38, height: 30)
+                    }
+                    .accessibilityLabel("Jump to Song")
                 }
 
                 if selectedSection == .playlist {

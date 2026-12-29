@@ -33,11 +33,36 @@ enum TagTextRepair {
     /// Repairs a track's tags together. Tags of one file were written by one program in
     /// one encoding, so when any field is clearly mojibake, short fields of the same
     /// track are repaired too — "7Á" alone is ambiguous, next to "ß ëþáîâü" it isn't.
+    /// Also tidies whitespace (see `tidyWhitespace`), so " Infinity" doesn't sort first.
     static func repair(title: String, artist: String, album: String) -> (title: String, artist: String, album: String) {
-        let fields = [title, artist, album].map(repairUTF8Mojibake)
-        guard fields.contains(where: looksLikeMojibake) else { return (fields[0], fields[1], fields[2]) }
-        let repaired = fields.map { repairAssumingWindows1251($0) }
-        return (repaired[0], repaired[1], repaired[2])
+        var fields = [title, artist, album].map(repairUTF8Mojibake)
+        if fields.contains(where: looksLikeMojibake) {
+            fields = fields.map { repairAssumingWindows1251($0) }
+        }
+        fields = fields.map(tidyWhitespace)
+        return (fields[0], fields[1], fields[2])
+    }
+
+    /// Trims leading/trailing whitespace, control characters (ID3 tags often end in NUL)
+    /// and invisible marks (BOM, zero-width spaces), and collapses inner runs of
+    /// whitespace to one space: "  Depeche   Mode\u{0} " → "Depeche Mode".
+    static func tidyWhitespace(_ text: String) -> String {
+        let invisible: Set<Unicode.Scalar> = ["\u{FEFF}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}"]
+        var result = ""
+        var pendingSpace = false
+        for scalar in text.unicodeScalars {
+            if invisible.contains(scalar) { continue }
+            if scalar.properties.isWhitespace || CharacterSet.controlCharacters.contains(scalar) {
+                pendingSpace = !result.isEmpty
+                continue
+            }
+            if pendingSpace {
+                result.unicodeScalars.append(" ")
+                pendingSpace = false
+            }
+            result.unicodeScalars.append(scalar)
+        }
+        return result
     }
 
     /// The repaired text, or the original if it doesn't look like Windows-1251 mojibake.

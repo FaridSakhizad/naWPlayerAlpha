@@ -13,6 +13,8 @@ struct LibraryView: View {
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var player: AudioPlayerService
     @Environment(\.playerTheme) private var theme
+    @AppStorage(TrackListSettingKey.showsPlayButton) private var showsPlayButton = true
+    @AppStorage(TrackListSettingKey.playsOnSingleTap) private var playsOnSingleTap = false
     @State private var detailTrack: AudioTrack?
     @State private var selectedTrackID: AudioTrack.ID?
 
@@ -157,6 +159,7 @@ struct LibraryView: View {
                                 isCurrent: track.id == player.currentTrack?.id,
                                 isPlaying: player.isPlaying,
                                 isSelected: selectedTrackID == track.id,
+                                showsPlayButton: showsPlayButton,
                                 onDetails: {
                                     selectedTrackID = track.id
                                     detailTrack = track
@@ -174,13 +177,11 @@ struct LibraryView: View {
                                 }
                             )
                             .id(track.id)
-                            .simultaneousGesture(TapGesture(count: 2).onEnded {
-                                selectedTrackID = track.id
-                                player.playOrContinue(track, in: displayedTracks)
-                            })
-                            .onTapGesture {
-                                selectedTrackID = track.id
-                            }
+                            .trackRowTaps(
+                                playsOnSingleTap: playsOnSingleTap,
+                                onSelect: { selectedTrackID = track.id },
+                                onPlay: { player.playOrContinue(track, in: displayedTracks) }
+                            )
                             .listRowBackground(rowBackground(for: track))
                             .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
                         }

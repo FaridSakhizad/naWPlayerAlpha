@@ -477,7 +477,7 @@ struct DocumentImportService {
                 }
             }
         }
-        // Fix Cyrillic tags written as Windows-1251 but labelled Latin-1 (common in old MP3s).
+        // Fix mis-decoded tags (Windows-1251, UTF-8) and stray whitespace.
         let repaired = TagTextRepair.repair(title: title, artist: artist, album: album)
         return (repaired.title, repaired.artist, repaired.album, duration.isFinite ? duration : 0, artworkData)
     }

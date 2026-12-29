@@ -102,3 +102,20 @@ final class TagTextUTF8RepairTests: XCTestCase {
         XCTAssertEqual(repaired.album, "東京")
     }
 }
+
+final class TagWhitespaceTests: XCTestCase {
+    func testTrimsAndCollapsesWhitespace() {
+        XCTAssertEqual(TagTextRepair.tidyWhitespace(" Infinity"), "Infinity")
+        XCTAssertEqual(TagTextRepair.tidyWhitespace("  Depeche   Mode \t"), "Depeche Mode")
+        XCTAssertEqual(TagTextRepair.tidyWhitespace("Kino\u{0}\u{0}"), "Kino")
+        XCTAssertEqual(TagTextRepair.tidyWhitespace("\u{FEFF}Zемфира\u{200B}"), "Zемфира")
+        XCTAssertEqual(TagTextRepair.tidyWhitespace("   "), "")
+    }
+
+    func testTrackRepairTidiesAllFields() {
+        let repaired = TagTextRepair.repair(title: " Song ", artist: " Depeche Mode ", album: "Album\u{0}")
+        XCTAssertEqual(repaired.title, "Song")
+        XCTAssertEqual(repaired.artist, "Depeche Mode")
+        XCTAssertEqual(repaired.album, "Album")
+    }
+}

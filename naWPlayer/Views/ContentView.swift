@@ -75,7 +75,8 @@ struct ContentView: View {
                             PlaylistEditorView(
                                 store: store,
                                 activePlaylistID: $activePlaylistID,
-                                playlistEditMode: $playlistEditMode
+                                playlistEditMode: $playlistEditMode,
+                                isJumpToPresented: $showingJumpToTrack
                             )
                         case .equalizer:
                             EqualizerView()

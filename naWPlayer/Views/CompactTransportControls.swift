@@ -93,7 +93,7 @@ struct CompactTransportControls: View {
                 Image(systemName: "magnifyingglass")
                     .frame(width: sideControlSize.width, height: sideControlSize.height)
             }
-            .accessibilityLabel("Search Library")
+            .accessibilityLabel("Global Search")
 
             Button(action: onMenu) {
                 Image(systemName: "ellipsis.circle")

@@ -90,7 +90,7 @@ struct SearchTracksView: View {
                 }
             }
         }
-        .navigationTitle("Search")
+        .navigationTitle("Global Search")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
