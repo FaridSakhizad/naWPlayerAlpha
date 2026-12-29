@@ -22,6 +22,8 @@ final class AudioPlayerService: ObservableObject {
     @Published var eqGains: [Float] = EQPreset.flat.gains
     @Published var playbackError: String?
     @Published private(set) var playbackFailureReason: PlaybackFailureReason?
+    /// Codec, sample rate etc. of the current track. Changes once per track.
+    @Published private(set) var currentFormat: AudioFormatInfo?
 
     /// Position is published on its own object (see `PlaybackProgress`) so the
     /// 2 Hz position updates don't re-render every view that observes the player.
@@ -69,6 +71,15 @@ final class AudioPlayerService: ObservableObject {
         playbackQueue.setTracks(tracks, startingAt: tracks.firstIndex(where: { $0.id == track.id }))
         syncPublishedQueueState()
         startCurrentTrack()
+    }
+
+    /// Called when the app comes back to the foreground. If nothing is playing, the
+    /// system may have taken our audio session while we were suspended, so the next
+    /// play activates it again instead of trusting the cached flag.
+    func appDidBecomeActive() {
+        if !isPlaying {
+            audioSessionService.markInactive()
+        }
     }
 
     /// Starts `track`, or keeps it going if it is already the current track: a double
@@ -137,6 +148,8 @@ final class AudioPlayerService: ObservableObject {
                 self.transitionToPlaying()
             } catch {
                 print("Engine restart failed: \(error)")
+                // Most likely our session was taken away while we weren't looking.
+                self.audioSessionService.markInactive()
                 self.schedule(track: track, startTime: self.elapsed, startsPlayback: true)
             }
         }
@@ -155,6 +168,7 @@ final class AudioPlayerService: ObservableObject {
         playbackQueue.clear()
         syncPublishedQueueState()
         currentTrack = nil
+        currentFormat = nil
         progress.update(0)
         playbackState = .idle
         updateNowPlaying()
@@ -213,6 +227,7 @@ final class AudioPlayerService: ObservableObject {
 
         if removedCurrent {
             currentTrack = nil
+            currentFormat = nil
             stop()
             return
         }
@@ -266,6 +281,7 @@ final class AudioPlayerService: ObservableObject {
                 startTime: startTime,
                 startsPlayback: startsPlayback,
                 allowsCloudDownload: allowsCloudDownload,
+                allowsSessionRetry: true,
                 store: store,
                 token: token
             )
@@ -277,14 +293,19 @@ final class AudioPlayerService: ObservableObject {
         startTime: TimeInterval,
         startsPlayback: Bool,
         allowsCloudDownload: Bool,
+        allowsSessionRetry: Bool,
         store: LibraryStore,
         token: UUID
     ) {
         do {
-            try trackPlaybackScheduler.schedule(track: track, startTime: startTime, store: store, startsPlayback: startsPlayback) { [weak self] in
+            let format = try trackPlaybackScheduler.schedule(track: track, startTime: startTime, store: store, startsPlayback: startsPlayback) { [weak self] in
                 Task { @MainActor in
                     self?.trackDidFinish(token: token)
                 }
+            }
+            // Seeks reschedule the same file: only publish when it actually changed.
+            if currentFormat != format {
+                currentFormat = format
             }
             progress.update(startTime)
             clearPlaybackFailure()
@@ -295,10 +316,29 @@ final class AudioPlayerService: ObservableObject {
             }
         } catch PlaybackError.needsDownload where allowsCloudDownload {
             downloadThenSchedule(track: track, startTime: startTime, startsPlayback: startsPlayback, token: token)
+        } catch AudioEngineServiceError.engineStartFailed(let underlying) where allowsSessionRetry {
+            // The engine can't start without an active session. Our "active" flag can be
+            // stale (the system deactivates a suspended app's session without telling
+            // it), so activate again and retry once before reporting an error.
+            print("Engine start failed, reactivating the audio session: \(underlying)")
+            audioSessionService.markInactive()
+            withActiveSession { [weak self] in
+                guard let self, self.playbackToken == token else { return }
+                self.performSchedule(
+                    track: track,
+                    startTime: startTime,
+                    startsPlayback: startsPlayback,
+                    allowsCloudDownload: allowsCloudDownload,
+                    allowsSessionRetry: false,
+                    store: store,
+                    token: token
+                )
+            }
         } catch {
             print("Playback failed: \(error)")
             playbackToken = UUID()
             isPlaying = false
+            currentFormat = nil
             if PlaybackFailureMapper.shouldSilentlySkip(error) {
                 skipUnavailableCurrentTrack()
                 return
@@ -315,6 +355,7 @@ final class AudioPlayerService: ObservableObject {
         audioEngineService.stop()
         isPlaying = false
         playbackState = .loading
+        currentFormat = nil
         progress.update(startTime)
         updateNowPlaying()
 
@@ -343,6 +384,7 @@ final class AudioPlayerService: ObservableObject {
         clearPlaybackFailure()
         guard !playbackQueue.isEmpty else {
             currentTrack = nil
+            currentFormat = nil
             progress.update(0)
             playbackState = .idle
             updateNowPlaying()

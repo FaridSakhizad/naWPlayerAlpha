@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Binding var isFolderImportPresented: Bool
     @Binding var importMode: DocumentImportService.ImportMode
     @Binding var isSortPresented: Bool
+    @Binding var isJumpToPresented: Bool
     @Binding var libraryEditMode: EditMode
     @Binding var markedTrackIDs: Set<AudioTrack.ID>
     @EnvironmentObject private var store: LibraryStore
@@ -22,6 +23,7 @@ struct LibraryView: View {
         isFolderImportPresented: Binding<Bool>,
         importMode: Binding<DocumentImportService.ImportMode>,
         isSortPresented: Binding<Bool>,
+        isJumpToPresented: Binding<Bool>,
         libraryEditMode: Binding<EditMode>,
         markedTrackIDs: Binding<Set<AudioTrack.ID>>
     ) {
@@ -31,6 +33,7 @@ struct LibraryView: View {
         _isFolderImportPresented = isFolderImportPresented
         _importMode = importMode
         _isSortPresented = isSortPresented
+        _isJumpToPresented = isJumpToPresented
         _libraryEditMode = libraryEditMode
         _markedTrackIDs = markedTrackIDs
     }
@@ -84,6 +87,32 @@ struct LibraryView: View {
                     }
             }
             .compactSheet()
+        }
+        .sheet(isPresented: $isJumpToPresented) {
+            AppNavigation {
+                JumpToTrackView(
+                    tracks: displayedTracks,
+                    currentTrackID: player.currentTrack?.id,
+                    onJump: jump(to:)
+                )
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Done") {
+                            isJumpToPresented = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Plays the picked song in the list's current order and scrolls the list to it.
+    private func jump(to track: AudioTrack) {
+        isJumpToPresented = false
+        player.play(track: track, in: displayedTracks)
+        // Scroll after the sheet is gone, or the list may ignore it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            scrollTargetID = track.id
         }
     }
 

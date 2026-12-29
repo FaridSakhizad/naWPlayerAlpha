@@ -28,6 +28,7 @@ struct naWPlayerApp: App {
                 .onChange(of: scenePhase) { phase in
                     // Pick up tracks whose files arrived from iCloud while we were away.
                     if phase == .active {
+                        player.appDidBecomeActive()
                         metadataEnricher.start()
                     }
                 }

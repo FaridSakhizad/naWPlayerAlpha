@@ -289,6 +289,27 @@ final class LibraryStore: ObservableObject {
         } catch {
             recoverAfterLoadFailure(error)
         }
+        repairTagEncodings()
+    }
+
+    /// Tracks imported before `TagTextRepair` existed may hold Windows-1251 mojibake.
+    /// Idempotent (repaired text no longer looks like mojibake), and only saves when
+    /// something changed, so it's cheap to run on every launch.
+    private func repairTagEncodings() {
+        var changed = false
+        for index in tracks.indices {
+            let track = tracks[index]
+            let repaired = TagTextRepair.repair(title: track.title, artist: track.artist, album: track.album)
+            if repaired.title != track.title || repaired.artist != track.artist || repaired.album != track.album {
+                tracks[index].title = repaired.title
+                tracks[index].artist = repaired.artist
+                tracks[index].album = repaired.album
+                changed = true
+            }
+        }
+        if changed {
+            save()
+        }
     }
 
     private func loadSnapshot(from url: URL) throws {

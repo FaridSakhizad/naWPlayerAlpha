@@ -9,13 +9,15 @@ final class TrackPlaybackScheduler {
         self.audioEngineService = audioEngineService
     }
 
+    /// Schedules the track and returns its format, read from the file being played.
+    @discardableResult
     func schedule(
         track: AudioTrack,
         startTime: TimeInterval,
         store: LibraryStore,
         startsPlayback: Bool,
         completion: @escaping () -> Void
-    ) throws {
+    ) throws -> AudioFormatInfo {
         activeAccess?.stop()
         activeAccess = nil
 
@@ -29,6 +31,7 @@ final class TrackPlaybackScheduler {
             startsPlayback: startsPlayback,
             completion: completion
         )
+        return AudioFormatInfo.read(file: playable.file, url: access.url)
     }
 
     func stopAccessingCurrentFile() {

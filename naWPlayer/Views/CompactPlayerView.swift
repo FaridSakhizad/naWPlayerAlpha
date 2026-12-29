@@ -11,6 +11,7 @@ struct CompactPlayerView: View {
     let onCreatePlaylistFromMarkedLibraryTracks: () -> Void
     let onDeleteMarkedLibraryTracks: () -> Void
     let onSortLibrary: () -> Void
+    let onJumpToTrack: () -> Void
     let onAddMusic: () -> Void
     let onAddTrackToPlaylist: () -> Void
     let onMenu: () -> Void
@@ -32,13 +33,17 @@ struct CompactPlayerView: View {
                 onCreatePlaylistFromMarkedLibraryTracks: onCreatePlaylistFromMarkedLibraryTracks,
                 onDeleteMarkedLibraryTracks: onDeleteMarkedLibraryTracks,
                 onSortLibrary: onSortLibrary,
+                onJumpToTrack: onJumpToTrack,
                 onAddMusic: onAddMusic,
                 onAddTrackToPlaylist: onAddTrackToPlaylist,
                 hasActivePlaylist: hasActivePlaylist
             )
 
-            CompactTrackTitleView(track: player.currentTrack) {
-                onFocusCurrentTrack()
+            VStack(spacing: 2) {
+                CompactTrackTitleView(track: player.currentTrack) {
+                    onFocusCurrentTrack()
+                }
+                TrackFormatLine(format: player.currentFormat)
             }
 
             CompactSeekBarView()
@@ -46,5 +51,21 @@ struct CompactPlayerView: View {
             CompactTransportControls(onMenu: onMenu, onSearch: onSearch)
         }
         .playerPanel()
+    }
+}
+
+/// "FLAC · 44.1 kHz · 16-bit · stereo · 912 kbps" under the title, as Winamp showed it.
+/// Keeps its height when empty so the player doesn't jump between tracks.
+private struct TrackFormatLine: View {
+    let format: AudioFormatInfo?
+    @Environment(\.playerTheme) private var theme
+
+    var body: some View {
+        Text(format?.summary ?? " ")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(theme.palette.mutedText)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityHidden(format == nil)
     }
 }

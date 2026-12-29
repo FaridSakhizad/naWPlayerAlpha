@@ -11,6 +11,7 @@ struct CompactPlayerToolbar: View {
     let onCreatePlaylistFromMarkedLibraryTracks: () -> Void
     let onDeleteMarkedLibraryTracks: () -> Void
     let onSortLibrary: () -> Void
+    let onJumpToTrack: () -> Void
     let onAddMusic: () -> Void
     let onAddTrackToPlaylist: () -> Void
     let hasActivePlaylist: Bool
@@ -58,6 +59,12 @@ struct CompactPlayerToolbar: View {
                                 .frame(width: 38, height: 30)
                         }
                         .accessibilityLabel("Sort Library")
+
+                        Button(action: onJumpToTrack) {
+                            Image(systemName: "magnifyingglass.circle")
+                                .frame(width: 38, height: 30)
+                        }
+                        .accessibilityLabel("Jump to Song")
 
                         Button(action: onAddMusic) {
                             Image(systemName: "square.and.arrow.down")

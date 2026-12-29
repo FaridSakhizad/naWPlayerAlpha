@@ -2,11 +2,16 @@ import AVFoundation
 
 enum AudioEngineServiceError: LocalizedError {
     case emptyFile
+    /// AVAudioEngine refused to start — almost always because our audio session is
+    /// not (or no longer) active. Not a problem with the file.
+    case engineStartFailed(Error)
 
     var errorDescription: String? {
         switch self {
         case .emptyFile:
             "The audio file has no playable samples."
+        case .engineStartFailed(let underlying):
+            "The audio engine could not start: \(underlying.localizedDescription)"
         }
     }
 }
@@ -69,10 +74,7 @@ final class AudioEngineService {
     /// then resumes the player node. Calling `playerNode.play()` on a stopped engine
     /// raises an Objective-C exception, so the engine must always be running first.
     func play() throws {
-        if !engine.isRunning {
-            engine.prepare()
-            try engine.start()
-        }
+        try startEngineIfNeeded()
         playerNode.play()
     }
 
@@ -123,12 +125,19 @@ final class AudioEngineService {
             completion()
         }
 
-        if !engine.isRunning {
-            engine.prepare()
-            try engine.start()
-        }
+        try startEngineIfNeeded()
         if startsPlayback {
             playerNode.play()
+        }
+    }
+
+    private func startEngineIfNeeded() throws {
+        guard !engine.isRunning else { return }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            throw AudioEngineServiceError.engineStartFailed(error)
         }
     }
 

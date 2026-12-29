@@ -23,9 +23,16 @@ final class AudioSessionService {
     private var observers: [AnyCancellable] = []
     private let activationQueue = DispatchQueue(label: "naWPlayer.audioSession", qos: .userInitiated)
 
-    /// Whether our session is active. Cleared when the system deactivates it
-    /// (interruption began, media services reset).
+    /// Whether we believe our session is active. Cleared when the system deactivates
+    /// it (interruption began, media services reset). This is a cache, not the truth:
+    /// while the app is suspended the system can take the session away without telling
+    /// us, so callers also clear it when audio fails to start (see `markInactive`).
     private(set) var isActive = false
+
+    /// Forget that the session is active, so the next playback activates it again.
+    func markInactive() {
+        isActive = false
+    }
 
     func configure(
         onInterruption: @MainActor @escaping (AudioSessionInterruption) -> Void,

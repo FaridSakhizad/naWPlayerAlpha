@@ -35,7 +35,7 @@ struct LibraryTrackRow: View {
                     .foregroundStyle(primaryTextColor)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text("\(track.artist) • \(track.album)")
+                Text(track.artist)
                     .font(.caption)
                     .foregroundStyle(secondaryTextColor)
                     .lineLimit(1)
@@ -134,7 +134,7 @@ struct TrackRow: View {
                 Text(track.title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text("\(track.artist) • \(track.album)")
+                Text(track.artist)
                     .font(.caption)
                     .foregroundStyle(theme.palette.mutedText)
                     .lineLimit(1)
@@ -145,7 +145,7 @@ struct TrackRow: View {
                 .foregroundStyle(isCurrent ? theme.palette.accent : theme.palette.mutedText)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(track.title), \(track.artist), \(track.album)")
+        .accessibilityLabel("\(track.title), \(track.artist)")
         .accessibilityValue(formatTime(track.duration))
     }
 }

@@ -126,6 +126,10 @@ private struct PlaylistDetailView: View {
     @State private var detailTrack: AudioTrack?
     @State private var renameText = ""
     @State private var isRenamePresented = false
+    @State private var cleanupMessage: String?
+    @State private var missingTracks: [AudioTrack] = []
+    @State private var isConfirmingMissingRemoval = false
+    @State private var isCheckingFiles = false
 
     private var currentPlaylist: Playlist? {
         store.playlists.first { $0.id == playlist.id }
@@ -207,6 +211,40 @@ private struct PlaylistDetailView: View {
                     } label: {
                         Label("Rename", systemImage: "pencil")
                     }
+
+                    Divider()
+
+                    Button {
+                        if let currentPlaylist {
+                            viewModel.shuffleOrder(of: currentPlaylist)
+                        }
+                    } label: {
+                        Label("Shuffle Order", systemImage: "shuffle")
+                    }
+                    Button {
+                        if let currentPlaylist {
+                            viewModel.reverseOrder(of: currentPlaylist)
+                        }
+                    } label: {
+                        Label("Reverse Order", systemImage: "arrow.up.arrow.down")
+                    }
+
+                    Divider()
+
+                    Button {
+                        removeDuplicates()
+                    } label: {
+                        Label("Remove Duplicates", systemImage: "square.on.square")
+                    }
+                    Button {
+                        checkForMissingFiles()
+                    } label: {
+                        Label("Remove Missing Files…", systemImage: "questionmark.folder")
+                    }
+                    .disabled(isCheckingFiles)
+
+                    Divider()
+
                     Button(role: .destructive) {
                         if let currentPlaylist {
                             store.deletePlaylist(currentPlaylist)
@@ -223,6 +261,43 @@ private struct PlaylistDetailView: View {
         .onAppear {
             activePlaylistID = playlist.id
         }
+        .overlay {
+            if isCheckingFiles {
+                ProgressView("Checking files…")
+                    .playerPanel()
+            }
+        }
+        .confirmationDialog(
+            "Remove \(missingTracks.count) missing \(missingTracks.count == 1 ? "track" : "tracks") from this playlist?",
+            isPresented: $isConfirmingMissingRemoval,
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let currentPlaylist {
+                    viewModel.removeTracks(withIDs: Set(missingTracks.map(\.id)), from: currentPlaylist)
+                }
+                missingTracks = []
+            }
+            Button("Cancel", role: .cancel) {
+                missingTracks = []
+            }
+        } message: {
+            Text(MissingTracksText.message(for: missingTracks, scope: "They stay in the library."))
+        }
+        // Separate host view: two alerts on one view are unreliable on older iOS.
+        .background(
+            Color.clear.alert(
+                "Playlist",
+                isPresented: Binding(
+                    get: { cleanupMessage != nil },
+                    set: { if !$0 { cleanupMessage = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(cleanupMessage ?? "")
+            }
+        )
         .alert("Rename Playlist", isPresented: $isRenamePresented) {
             TextField("Name", text: $renameText)
             Button("Save") {
@@ -232,6 +307,30 @@ private struct PlaylistDetailView: View {
             }
             .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func removeDuplicates() {
+        guard let currentPlaylist else { return }
+        let removed = viewModel.removeDuplicates(from: currentPlaylist)
+        cleanupMessage = removed == 0
+            ? "No duplicates found."
+            : "Removed \(removed) duplicate \(removed == 1 ? "entry" : "entries")."
+    }
+
+    private func checkForMissingFiles() {
+        let tracksToCheck = tracks
+        isCheckingFiles = true
+        Task {
+            let missingIDs = await MissingFileScanner.missingTrackIDs(among: tracksToCheck, store: store)
+            isCheckingFiles = false
+            let missing = tracksToCheck.filter { missingIDs.contains($0.id) }
+            if missing.isEmpty {
+                cleanupMessage = "All files are in place."
+            } else {
+                missingTracks = missing
+                isConfirmingMissingRemoval = true
+            }
         }
     }
 
@@ -258,5 +357,14 @@ private struct PlaylistDetailView: View {
             return theme.palette.accent.opacity(0.16)
         }
         return .clear
+    }
+}
+
+/// Names the first few missing tracks so the user can sanity-check before removing.
+enum MissingTracksText {
+    static func message(for tracks: [AudioTrack], scope: String) -> String {
+        let names = tracks.prefix(3).map { "• \($0.title)" }.joined(separator: "\n")
+        let more = tracks.count > 3 ? "\n…and \(tracks.count - 3) more." : ""
+        return "Their files were deleted or moved. \(scope)\n\n\(names)\(more)"
     }
 }

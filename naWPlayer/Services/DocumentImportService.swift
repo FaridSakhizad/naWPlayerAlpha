@@ -477,7 +477,9 @@ struct DocumentImportService {
                 }
             }
         }
-        return (title, artist, album, duration.isFinite ? duration : 0, artworkData)
+        // Fix Cyrillic tags written as Windows-1251 but labelled Latin-1 (common in old MP3s).
+        let repaired = TagTextRepair.repair(title: title, artist: artist, album: album)
+        return (repaired.title, repaired.artist, repaired.album, duration.isFinite ? duration : 0, artworkData)
     }
 
     /// Stores artwork downscaled to `artworkMaxPixelSize` as JPEG. Embedded covers are

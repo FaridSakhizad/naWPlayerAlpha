@@ -58,6 +58,11 @@ imports from Files; no streaming, no accounts, no network. iPhone only.
 - **Audio session:** never `setActive` on the main thread and never at launch
   (activating stops other apps' audio). Go through `AudioPlayerService.withActiveSession`,
   which activates once, off the main thread, right before playback starts.
+  `AudioSessionService.isActive` is only a cache: the system can deactivate a
+  suspended app's session silently. Engine start failures
+  (`AudioEngineServiceError.engineStartFailed`) therefore mark it inactive and retry
+  once after reactivation; returning to the foreground while paused also clears it.
+  Never show such failures as "file damaged".
 - `playbackToken` guards completion callbacks: `playerNode.stop()` fires the old
   segment's completion. Any new scheduling path must refresh the token.
 - Playback position comes from the engine's render clock
@@ -106,6 +111,13 @@ Bulk import must survive 500+ files, some of them still in iCloud.
   `MetadataEnricher` then reads tags/artwork as files arrive, off the main thread, with
   backoff polling. Keep phase 1 free of anything that reads file contents. Copy mode is
   still one-phase (download → copy → validate → tags).
+- Tag text goes through `TagTextRepair`. Two cases: UTF-8 decoded as Latin-1/CP1252
+  (any language; fixed per field, only when the bytes are valid UTF-8) and Windows-1251
+  decoded as Latin-1 (common in Russian MP3s; repaired per track: one clear field
+  decides for short ones). Existing libraries are repaired on load. Keep Western
+  accented names untouched — there are tests for both directions. Other legacy
+  encodings (CP1250, Shift-JIS, GBK…) are planned via Foundation's detector plus a
+  manual "Fix Encoding…" action, not more hand-written heuristics.
 - Duplicates are skipped by `AudioTrack.sourceFingerprint` ("name|size"), which also makes
   re-running an interrupted import safe.
 - Artwork is stored downscaled (600 px JPEG), never as the original embedded image.
@@ -116,6 +128,10 @@ Use exactly these user-facing names: **Select Tracks** (pick individual files),
 **Select Folder With Tracks** (pick a folder), and the setting **Copy Music Into App**
 (a toggle, off by default = tracks are linked). Don't reintroduce "import mode", "link",
 "Add Files" or "Add Folder" wording in the UI.
+
+Track rows show title and artist only — no album (owner's request). **Jump to Song**
+(button next to Sort) is Winamp's "Jump to file": title-only search over the list as
+currently sorted; picking a match (or Return for the first one) plays it and scrolls to it.
 
 ## Performance
 

@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 struct TrackDetailView: View {
@@ -7,6 +8,7 @@ struct TrackDetailView: View {
     @Environment(\.playerTheme) private var theme
     @State private var isLinkedFileUnavailable = false
     @State private var isRelinkPickerPresented = false
+    @State private var format: AudioFormatInfo?
 
     private var currentTrack: AudioTrack {
         store.tracks.first(where: { $0.id == track.id }) ?? track
@@ -38,6 +40,20 @@ struct TrackDetailView: View {
                 LabeledRow("Album", value: currentTrack.album)
                 LabeledRow("Duration", value: formatTime(currentTrack.duration))
                 LabeledRow("Date Added", value: currentTrack.dateAdded.formatted(date: .abbreviated, time: .shortened))
+            }
+
+            if let format {
+                Section("Format") {
+                    LabeledRow("Codec", value: format.codec)
+                    LabeledRow("Sample Rate", value: AudioFormatInfo.formatSampleRate(format.sampleRate))
+                    if let bitDepth = format.bitDepth {
+                        LabeledRow("Bit Depth", value: "\(bitDepth)-bit")
+                    }
+                    LabeledRow("Channels", value: format.channelDescription.capitalized)
+                    if let bitrate = format.bitrateKbps {
+                        LabeledRow("Bitrate", value: "\(bitrate) kbps (average)")
+                    }
+                }
             }
 
             Section("File") {
@@ -74,6 +90,7 @@ struct TrackDetailView: View {
         .foregroundStyle(theme.palette.text)
         .task(id: currentTrack.storageLocation) {
             checkLinkedFileAvailability()
+            await loadFormat()
         }
         .sheet(isPresented: $isRelinkPickerPresented) {
             DocumentPickerView(
@@ -86,6 +103,27 @@ struct TrackDetailView: View {
                 }
             }
         }
+    }
+
+    /// The playing track's format is already known; any other track's file is opened
+    /// off the main thread (a VBR MP3 can need a full scan to know its length). A file
+    /// that isn't on the device (still in iCloud) shows no format section.
+    private func loadFormat() async {
+        if currentTrack.id == player.currentTrack?.id, let playingFormat = player.currentFormat {
+            format = playingFormat
+            return
+        }
+        guard let access = try? TrackFileResolver(store: store).accessFile(for: currentTrack) else {
+            format = nil
+            return
+        }
+        let url = access.url
+        let info = await Task.detached(priority: .utility) { () -> AudioFormatInfo? in
+            guard let file = try? AVAudioFile(forReading: url) else { return nil }
+            return AudioFormatInfo.read(file: file, url: url)
+        }.value
+        access.stop()
+        format = info
     }
 
     private func storageDescription(for track: AudioTrack) -> String {

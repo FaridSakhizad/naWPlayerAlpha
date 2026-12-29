@@ -16,6 +16,9 @@ enum PlaybackFailureReason: Equatable {
     case emptyFile
     case unsupportedOrDamagedFile
     case cloudDownloadFailed
+    case audioOutputUnavailable
+    case accessDenied
+    case linkedFileMissing
 
     var message: String {
         switch self {
@@ -24,7 +27,13 @@ enum PlaybackFailureReason: Equatable {
         case .missingStore:
             "Playback is not ready yet. Please try again."
         case .missingFile:
-            "The audio file is missing from the app sandbox."
+            "The audio file is missing from the app."
+        case .linkedFileMissing:
+            "The audio file was deleted or moved."
+        case .accessDenied:
+            "No permission to read this file. Select it again with Select Tracks or Select Folder With Tracks."
+        case .audioOutputUnavailable:
+            "Couldn't start audio. Another app may be using it. Please try again."
         case .emptyFile:
             "The audio file has no playable samples."
         case .unsupportedOrDamagedFile:
@@ -38,6 +47,8 @@ enum PlaybackFailureReason: Equatable {
 enum PlaybackError: LocalizedError {
     case missingFile
     case linkedFileUnavailable
+    /// The file exists, but the system doesn't let us read it (lost access rights).
+    case accessDenied
     /// The linked file is in iCloud but not on the device (iOS may evict it to free space).
     case needsDownload
     case emptyFile
@@ -49,6 +60,8 @@ enum PlaybackError: LocalizedError {
             "The audio file is missing from the app sandbox."
         case .linkedFileUnavailable:
             "The linked audio file is unavailable."
+        case .accessDenied:
+            "No permission to read the audio file."
         case .needsDownload:
             "The track is in iCloud and needs to be downloaded."
         case .emptyFile:
@@ -63,8 +76,12 @@ struct PlaybackFailureMapper {
     static func reason(for error: Error) -> PlaybackFailureReason {
         if let playbackError = error as? PlaybackError {
             switch playbackError {
-            case .missingFile, .linkedFileUnavailable:
+            case .missingFile:
                 return .missingFile
+            case .linkedFileUnavailable:
+                return .linkedFileMissing
+            case .accessDenied:
+                return .accessDenied
             case .needsDownload:
                 return .cloudDownloadFailed
             case .emptyFile:
@@ -85,6 +102,8 @@ struct PlaybackFailureMapper {
             switch engineError {
             case .emptyFile:
                 return .emptyFile
+            case .engineStartFailed:
+                return .audioOutputUnavailable
             }
         }
         return .unsupportedOrDamagedFile
@@ -97,7 +116,7 @@ struct PlaybackFailureMapper {
         switch playbackError {
         case .missingFile, .linkedFileUnavailable:
             return true
-        case .needsDownload, .emptyFile, .unsupportedFormat:
+        case .needsDownload, .accessDenied, .emptyFile, .unsupportedFormat:
             return false
         }
     }

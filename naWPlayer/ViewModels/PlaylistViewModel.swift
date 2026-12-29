@@ -9,9 +9,9 @@ final class PlaylistViewModel: ObservableObject {
     }
 
     func tracks(for playlist: Playlist) -> [AudioTrack] {
-        playlist.trackIDs.compactMap { id in
-            store.tracks.first { $0.id == id }
-        }
+        // One dictionary instead of a linear search per entry: O(n) rather than O(n·m).
+        let tracksByID = Dictionary(store.tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return playlist.trackIDs.compactMap { tracksByID[$0] }
     }
 
     func add(_ track: AudioTrack, to playlist: Playlist) {
@@ -30,5 +30,41 @@ final class PlaylistViewModel: ObservableObject {
         var ids = playlist.trackIDs
         ids.move(fromOffsets: source, toOffset: destination)
         store.setTrackIDs(ids, for: playlist)
+    }
+
+    // MARK: - Cleanup
+
+    func shuffleOrder(of playlist: Playlist) {
+        store.setTrackIDs(playlist.trackIDs.shuffled(), for: playlist)
+    }
+
+    func reverseOrder(of playlist: Playlist) {
+        store.setTrackIDs(playlist.trackIDs.reversed(), for: playlist)
+    }
+
+    /// Removes repeated entries, keeping the first: the same track added twice, or the
+    /// same file imported twice as two tracks (same `sourceFingerprint`).
+    /// Returns how many entries were removed.
+    @discardableResult
+    func removeDuplicates(from playlist: Playlist) -> Int {
+        let tracksByID = Dictionary(store.tracks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seenKeys = Set<String>()
+        var kept: [UUID] = []
+        for id in playlist.trackIDs {
+            let key = tracksByID[id]?.sourceFingerprint ?? id.uuidString
+            if seenKeys.insert(key).inserted {
+                kept.append(id)
+            }
+        }
+        let removedCount = playlist.trackIDs.count - kept.count
+        if removedCount > 0 {
+            store.setTrackIDs(kept, for: playlist)
+        }
+        return removedCount
+    }
+
+    /// Removes these tracks from the playlist only; they stay in the library.
+    func removeTracks(withIDs ids: Set<UUID>, from playlist: Playlist) {
+        store.setTrackIDs(playlist.trackIDs.filter { !ids.contains($0) }, for: playlist)
     }
 }

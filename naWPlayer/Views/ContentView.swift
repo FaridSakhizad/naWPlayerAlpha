@@ -46,6 +46,7 @@ struct ContentView: View {
     @State private var showingAddMusicOptions = false
     @State private var libraryImportMode: DocumentImportService.ImportMode = PlayerSettingsStore().loadDefaultImportMode()
     @State private var showingLibrarySort = false
+    @State private var showingJumpToTrack = false
     @State private var showingPlaylistTrackPicker = false
     @State private var importError: String?
     // @State, not @StateObject: ContentView only calls into the manager. Observing it
@@ -66,6 +67,7 @@ struct ContentView: View {
                                 isFolderImportPresented: $showingFolderImport,
                                 importMode: $libraryImportMode,
                                 isSortPresented: $showingLibrarySort,
+                                isJumpToPresented: $showingJumpToTrack,
                                 libraryEditMode: $libraryEditMode,
                                 markedTrackIDs: $markedLibraryTrackIDs
                             )
@@ -112,6 +114,9 @@ struct ContentView: View {
                     },
                     onSortLibrary: {
                         showingLibrarySort = true
+                    },
+                    onJumpToTrack: {
+                        showingJumpToTrack = true
                     },
                     onAddMusic: {
                         libraryImportMode = PlayerSettingsStore().loadDefaultImportMode()
